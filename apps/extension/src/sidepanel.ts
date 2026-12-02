@@ -90,6 +90,7 @@ const shareDownloadStoryBtn = document.getElementById("share-download-story-btn"
 const shareCopyCaptionBtn = document.getElementById("share-copy-caption-btn") as HTMLButtonElement;
 const shareCopyLinksBtn = document.getElementById("share-copy-links-btn") as HTMLButtonElement;
 const shareCloseBtn = document.getElementById("share-close-btn") as HTMLButtonElement;
+const emailLink = document.getElementById("email-link") as HTMLAnchorElement;
 
 const scanLimitSlider = document.getElementById("scan-limit-slider") as HTMLInputElement;
 const scanLimitValue = document.getElementById("scan-limit-value") as HTMLSpanElement;
@@ -1468,6 +1469,17 @@ function copyTextWithStatus(text: string, successMessage: string): void {
     statusEl.textContent = "Copy failed. Please try again.";
     statusEl.className = "status-msg error";
   });
+}
+
+// Chrome drops a mailto: link clicked in an extension side panel, so open it in a new tab.
+// A mail app takes the URL and Chrome closes that tab; a webmail handler (Gmail) loads there.
+// Never reuse the active tab: with a webmail handler that would replace the user's page.
+async function openMailto(url: string): Promise<void> {
+  try {
+    await chrome.tabs.create({ url, active: true });
+  } catch {
+    // Nothing else to try.
+  }
 }
 
 function openShareModal(): void {
@@ -3094,6 +3106,10 @@ shareOutliersBtn.addEventListener("click", function () {
 });
 
 shareCloseBtn.addEventListener("click", closeShareModal);
+emailLink.addEventListener("click", function (ev) {
+  ev.preventDefault();
+  void openMailto(emailLink.href);
+});
 shareModalEl.addEventListener("click", function (ev) {
   if (ev.target === shareModalEl) closeShareModal();
 });
