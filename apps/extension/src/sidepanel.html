@@ -1201,34 +1201,6 @@
       width: 34px;
       height: 34px;
     }
-    /* Toast above the footer, so it shows in both the Outliers and Saved views. */
-    .footer-msg {
-      position: absolute;
-      right: 0;
-      bottom: calc(100% + 8px);
-      max-width: 100%;
-      margin: 0;
-      padding: 7px 11px;
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      background: var(--surface);
-      box-shadow: 0 8px 22px rgba(92, 6, 131, 0.14);
-      color: var(--purple-key-strong);
-      font-size: 12px;
-      font-weight: 600;
-      line-height: 1.3;
-      overflow-wrap: anywhere;
-      user-select: text;
-      opacity: 0;
-      transform: translateY(4px);
-      pointer-events: none;
-      transition: opacity 0.15s ease, transform 0.15s ease;
-    }
-    .footer-msg.show {
-      opacity: 1;
-      transform: none;
-      pointer-events: auto;
-    }
 
     button:focus-visible,
     .icon-link:focus-visible,
@@ -1632,9 +1604,8 @@
 
   <footer class="footer" aria-label="Footer">
     <div class="footer-text">Made by Rosty</div>
-    <p id="footer-msg" class="footer-msg" role="status" aria-live="polite"></p>
     <div class="footer-links" aria-label="Social links">
-      <a id="email-link" class="icon-link" href="mailto:rosty.build@gmail.com" aria-label="Email ROSTY">
+      <a id="email-link" class="icon-link" href="mailto:rosty.build@gmail.com?subject=Outliers%20feedback" aria-label="Email Rosty">
         <!-- Email envelope icon -->
         <svg viewBox="0 0 24 24" role="img" aria-hidden="true" focusable="false">
           <path fill="currentColor" d="M3 6.75A2.75 2.75 0 0 1 5.75 4h12.5A2.75 2.75 0 0 1 21 6.75v10.5A2.75 2.75 0 0 1 18.25 20H5.75A2.75 2.75 0 0 1 3 17.25V6.75zm2 .4V17.25c0 .41.34.75.75.75h12.5a.75.75 0 0 0 .75-.75V7.15l-6.36 5.2a1 1 0 0 1-1.28 0L5 7.15zm13.55-1.15H5.45L12 11.35 18.55 6z"/>

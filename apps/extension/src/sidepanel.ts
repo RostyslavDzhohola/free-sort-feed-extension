@@ -3,7 +3,6 @@ import { SAVED_REELS_KEY, keepScan, scanSnapshotKey } from "./shared/storage-key
 import { CLOSE_PANEL_MESSAGE, panelPortName } from "./shared/panel-port";
 import { buildOutliersCsv, buildSavedCsv } from "./shared/export-csv";
 import { buildEmptyStateCopy } from "./shared/empty-state-copy";
-import { emailFeedbackText, emailFromMailto } from "./shared/email-link";
 import { readProfileInfo, type ProfileInfo } from "./shared/read-profile";
 import {
   TIKTOK_ORIGINS,
@@ -92,7 +91,6 @@ const shareCopyCaptionBtn = document.getElementById("share-copy-caption-btn") as
 const shareCopyLinksBtn = document.getElementById("share-copy-links-btn") as HTMLButtonElement;
 const shareCloseBtn = document.getElementById("share-close-btn") as HTMLButtonElement;
 const emailLink = document.getElementById("email-link") as HTMLAnchorElement;
-const footerMsgEl = document.getElementById("footer-msg") as HTMLParagraphElement;
 
 const scanLimitSlider = document.getElementById("scan-limit-slider") as HTMLInputElement;
 const scanLimitValue = document.getElementById("scan-limit-value") as HTMLSpanElement;
@@ -1473,47 +1471,14 @@ function copyTextWithStatus(text: string, successMessage: string): void {
   });
 }
 
-let footerMsgTimer: number | null = null;
-
-/** A short toast above the footer; unlike statusEl it shows in the Saved view too. */
-function showFooterMessage(text: string, ms: number): void {
-  if (footerMsgTimer != null) window.clearTimeout(footerMsgTimer);
-  footerMsgEl.textContent = text;
-  footerMsgEl.classList.add("show");
-  footerMsgTimer = window.setTimeout(function () {
-    footerMsgEl.classList.remove("show");
-    // Clear after the fade so the live region reads the next message even if it repeats.
-    footerMsgTimer = window.setTimeout(function () {
-      footerMsgTimer = null;
-      footerMsgEl.textContent = "";
-    }, 200);
-  }, ms);
-}
-
-function copyText(text: string): Promise<boolean> {
-  try {
-    return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return false; });
-  } catch {
-    return Promise.resolve(false);
-  }
-}
-
-// Chrome drops a mailto: link clicked in an extension side panel, so pass the URL to the tab
-// instead: Chrome hands it to the OS mail app and the tab's page stays where it is.
+// Chrome drops a mailto: link clicked in an extension side panel, so open it in a new tab.
+// A mail app takes the URL and Chrome closes that tab; a webmail handler (Gmail) loads there.
+// Never reuse the active tab: with a webmail handler that would replace the user's page.
 async function openMailto(url: string): Promise<void> {
-  const tabId = await getActiveTabId();
-  if (tabId != null) {
-    try {
-      await chrome.tabs.update(tabId, { url });
-      return;
-    } catch {
-      // Fall through to a new tab.
-    }
-  }
   try {
-    await chrome.tabs.create({ url });
+    await chrome.tabs.create({ url, active: true });
   } catch {
-    // Nothing left to try; the toast still shows the address.
+    // Nothing else to try.
   }
 }
 
@@ -3143,12 +3108,7 @@ shareOutliersBtn.addEventListener("click", function () {
 shareCloseBtn.addEventListener("click", closeShareModal);
 emailLink.addEventListener("click", function (ev) {
   ev.preventDefault();
-  const url = emailLink.href;
-  const email = emailFromMailto(url);
-  void copyText(email).then(function (copied) {
-    showFooterMessage(emailFeedbackText(email, copied), copied ? 4000 : 12000);
-  });
-  void openMailto(url);
+  void openMailto(emailLink.href);
 });
 shareModalEl.addEventListener("click", function (ev) {
   if (ev.target === shareModalEl) closeShareModal();

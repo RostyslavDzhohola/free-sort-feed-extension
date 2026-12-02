@@ -1,31 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile, rm } from "node:fs/promises";
-import { loadModule, tempDirPath } from "./load-module.mjs";
+import { readFile } from "node:fs/promises";
 
-const load = () => loadModule("src/shared/email-link.ts");
+const html = await readFile(new URL("../src/sidepanel.html", import.meta.url), "utf8");
+const ts = await readFile(new URL("../src/sidepanel.ts", import.meta.url), "utf8");
 
-test("reads the address from a mailto URL", async () => {
-  const { emailFromMailto } = await load();
-  assert.equal(emailFromMailto("mailto:rosty.build@gmail.com"), "rosty.build@gmail.com");
-  assert.equal(emailFromMailto("MAILTO:a%2Bb@example.com?subject=Hi"), "a+b@example.com");
-  assert.equal(emailFromMailto("https://example.com"), "");
-});
-
-test("the footer email link points at an address the click handler can read", async () => {
-  const { emailFromMailto } = await load();
-  const html = await readFile(new URL("../src/sidepanel.html", import.meta.url), "utf8");
+test("the footer email link is a mailto: link to an address", () => {
   const href = html.match(/<a id="email-link"[^>]*href="([^"]+)"/)?.[1];
   assert.ok(href, "sidepanel.html has an <a id=\"email-link\" href=...>");
-  assert.match(emailFromMailto(href), /^[^@\s]+@[^@\s]+$/);
+  assert.match(href, /^mailto:[^@\s?]+@[^@\s?]+(\?.*)?$/);
 });
 
-test("feedback text shows the address whether or not the copy worked", async () => {
-  const { emailFeedbackText } = await load();
-  assert.equal(emailFeedbackText("rosty.build@gmail.com", true), "Email copied: rosty.build@gmail.com");
-  assert.equal(emailFeedbackText("rosty.build@gmail.com", false), "Couldn't copy. Email: rosty.build@gmail.com");
-});
-
-test.after(async () => {
-  await rm(tempDirPath, { recursive: true, force: true });
+// Chrome drops mailto: clicks in a side panel, so sidepanel.ts opens the link in a new tab.
+// Updating the active tab instead would replace the user's page when Gmail handles mailto:.
+test("the email click opens a new tab and never navigates the active tab", () => {
+  const fn = ts.match(/async function openMailto[\s\S]*?\n}\n/)?.[0];
+  assert.ok(fn, "sidepanel.ts defines openMailto");
+  assert.match(fn, /chrome\.tabs\.create\(/);
+  assert.doesNotMatch(fn, /chrome\.tabs\.update\(/);
+  assert.match(ts, /emailLink\.addEventListener\("click"[\s\S]*?preventDefault\(\)[\s\S]*?openMailto\(/);
 });
