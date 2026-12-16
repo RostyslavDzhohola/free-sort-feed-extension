@@ -277,11 +277,25 @@ test("Copy for AI shows only once 1.3 is in the store, behind one flag", () => {
   if (RELEASE_1_3) {
     assert.ok(home.includes('class="features-ai"') && home.includes("Hand it to your AI agent."), "Copy for AI feature");
     assert.ok(home.includes("hand the list to your AI agent"), "hero line");
-    assert.match(home, /<button[^>]*data-panel-copy[^>]*data-ai-copy[^>]*>Copy for AI<\/button>/, "demo panel button");
+    assert.match(home, /<button[^>]*data-panel-copy[^>]*>Copy for AI<\/button>/, "demo panel button");
     assert.ok(home.includes("Tell me which video is the best and why."), "the sample brief comes from the extension's wording");
     return;
   }
   for (const page of Object.values(html)) {
-    assert.ok(!/Copy for AI|AI agent|data-ai-copy|features-ai/.test(page), "no 1.3 promises");
+    assert.ok(!/Copy for AI|AI agent|features-ai/.test(page), "no 1.3 promises");
+  }
+  // The demo's script too: the off flag drops the brief and its status line from the bundle.
+  const scripts = [];
+  const walk = (url) => {
+    for (const name of readdirSync(url)) {
+      const child = new URL(name, url);
+      if (statSync(child).isDirectory()) walk(new URL(name + "/", url));
+      else if (name.endsWith(".js")) scripts.push(child);
+    }
+  };
+  walk(dist);
+  assert.ok(scripts.length > 0, "the build has client scripts");
+  for (const file of scripts) {
+    assert.ok(!/AI agent|break out\. Below/.test(readFileSync(file, "utf8")), `${file.pathname} has no 1.3 wording`);
   }
 });

@@ -24,5 +24,8 @@ test("All, TikTok, an unknown profile and no follower count read naturally", () 
   assert.doesNotMatch(text, /followers;/);
   const ig = buildAgentBrief({ platform: "instagram", handle: null, followers: 0, shownCount: 1, scannedCount: 1, report });
   assert.match(ig, /^I'm researching an Instagram profile's Reels .* Below is the 1 Reel I scanned/);
+  assert.match(ig, /1\. Watch the video from its link\./);
+  assert.match(ig, /One video can't show a pattern/);
+  assert.doesNotMatch(ig, /which video is the best|top videos share/);
   assert.match(buildAgentBrief({ handle: "a", followers: 5, shownCount: 1, scannedCount: 9, report }), /Below is 1 of the 9 Reels I scanned/);
 });

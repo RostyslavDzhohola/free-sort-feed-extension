@@ -436,10 +436,14 @@ function mount(root: HTMLElement): void {
       setStatus("No outliers available to copy yet.");
       return;
     }
-    const forAgent = panel.copy.hasAttribute("data-ai-copy");
-    const text = forAgent ? agentReport(state, profile.handle, profile.followers) : plainTextReport(state, profile.handle, profile.followers);
-    copyText(text).then((ok) =>
-      setStatus(ok ? (forAgent ? "Copied for your AI agent. Paste it into ChatGPT, Claude or any chat." : "List copied.") : "Copy failed. Please try again.")
+    if (__RELEASE_1_3__) {
+      copyText(agentReport(state, profile.handle, profile.followers)).then((ok) =>
+        setStatus(ok ? "Copied for your AI agent. Paste it into ChatGPT, Claude or any chat." : "Copy failed. Please try again.")
+      );
+      return;
+    }
+    copyText(plainTextReport(state, profile.handle, profile.followers)).then((ok) =>
+      setStatus(ok ? "List copied." : "Copy failed. Please try again.")
     );
   });
 

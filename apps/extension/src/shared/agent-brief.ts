@@ -42,9 +42,15 @@ export function buildAgentBrief(input: AgentBriefInput): string {
   }
   lines.push("");
   lines.push("Please:");
-  lines.push("1. Watch each video from its link. If you can't open the links, work from the numbers and ask me for the captions or transcripts of the top ones.");
-  lines.push("2. Tell me which video is the best and why.");
-  lines.push("3. Name the format that wins: the hook, length, topic, structure, on-screen text and editing the top videos share.");
+  if (input.shownCount === 1) {
+    lines.push("1. Watch the video from its link. If you can't open it, work from the numbers and ask me for its caption or transcript.");
+    lines.push("2. Tell me what makes it work.");
+    lines.push("3. Name its format: the hook, length, topic, structure, on-screen text and editing. One video can't show a pattern, so tell me what to compare it with.");
+  } else {
+    lines.push("1. Watch each video from its link. If you can't open the links, work from the numbers and ask me for the captions or transcripts of the top ones.");
+    lines.push("2. Tell me which video is the best and why.");
+    lines.push("3. Name the format that wins: the hook, length, topic, structure, on-screen text and editing the top videos share.");
+  }
   lines.push("4. Suggest 3 ideas for my next videos in that format.");
   lines.push("");
   lines.push("---");
