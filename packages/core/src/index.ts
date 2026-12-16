@@ -66,3 +66,4 @@ export {
   type CsvExportContext,
   type SavedCsvExportContext,
 } from "./csv";
+export { buildAgentBrief, type AgentBriefInput } from "./agent-brief";

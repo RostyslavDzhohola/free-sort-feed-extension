@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { DATAFAST, RELEASE_1_1, SITE_INDEXABLE, SITE_URL } from "../site.config.mjs";
+import { DATAFAST, RELEASE_1_1, RELEASE_1_3, SITE_INDEXABLE, SITE_URL } from "../site.config.mjs";
 
 const dist = new URL("../dist/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, dist), "utf8");
@@ -270,4 +270,18 @@ test("the site is honest about its own analytics, and keeps the extension's clai
   assert.ok(privacy.includes("<code>tiktok.com</code>") && privacy.includes("Turn on TikTok"), "privacy lists the optional TikTok access");
   assert.ok(!privacy.includes("/promo/"), "no link to the unreleased video");
   assert.ok(html["/"].includes("it counts visits and button clicks with cookieless analytics"), "privacy band separates site and extension");
+});
+
+test("Copy for AI shows only once 1.3 is in the store, behind one flag", () => {
+  const home = html["/"];
+  if (RELEASE_1_3) {
+    assert.ok(home.includes('class="features-ai"') && home.includes("Hand it to your AI agent."), "Copy for AI feature");
+    assert.ok(home.includes("hand the list to your AI agent"), "hero line");
+    assert.match(home, /<button[^>]*data-panel-copy[^>]*data-ai-copy[^>]*>Copy for AI<\/button>/, "demo panel button");
+    assert.ok(home.includes("Tell me which video is the best and why."), "the sample brief comes from the extension's wording");
+    return;
+  }
+  for (const page of Object.values(html)) {
+    assert.ok(!/Copy for AI|AI agent|data-ai-copy|features-ai/.test(page), "no 1.3 promises");
+  }
 });

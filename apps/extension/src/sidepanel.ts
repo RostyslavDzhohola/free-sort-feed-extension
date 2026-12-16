@@ -2,6 +2,7 @@ import { startHotReload } from "./hot-reload";
 import { SAVED_REELS_KEY, keepScan, scanSnapshotKey } from "./shared/storage-keys";
 import { CLOSE_PANEL_MESSAGE, panelPortName } from "./shared/panel-port";
 import { buildOutliersCsv, buildSavedCsv } from "./shared/export-csv";
+import { buildAgentBrief } from "./shared/agent-brief";
 import { buildEmptyStateCopy } from "./shared/empty-state-copy";
 import { readProfileInfo, type ProfileInfo } from "./shared/read-profile";
 import {
@@ -3091,7 +3092,14 @@ copyOutliersBtn.addEventListener("click", function () {
     statusEl.className = "status-msg error";
     return;
   }
-  copyTextWithStatus(buildOutliersPlainText(state), "List copied.");
+  copyTextWithStatus(buildAgentBrief({
+    platform: state.platform,
+    handle: lastKnownProfileRef ? lastKnownProfileRef.handle : null,
+    followers: state.followers,
+    shownCount: state.outliers.length,
+    scannedCount: state.scannedCount,
+    report: buildOutliersPlainText(state),
+  }), "Copied for your AI agent. Paste it into ChatGPT, Claude or any chat.");
   offerReviewPrompt("copy");
 });
 
