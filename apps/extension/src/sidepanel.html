@@ -525,6 +525,14 @@
       right: 0;
       transform: translateY(2px);
     }
+    .results-tool-btn.tooltip-left[data-tooltip]::after {
+      left: 0;
+      transform: translateY(2px);
+    }
+    .results-tool-btn.tooltip-left[data-tooltip]:hover::after,
+    .results-tool-btn.tooltip-left[data-tooltip]:focus-visible::after {
+      transform: translateY(0);
+    }
     .results-tool-btn.tooltip-right[data-tooltip]:hover::after,
     .results-tool-btn.tooltip-right[data-tooltip]:focus-visible::after {
       transform: translateY(0);
@@ -1540,7 +1548,7 @@
           <div class="results-tools">
             <button
               id="export-btn"
-              class="results-tool-btn"
+              class="results-tool-btn tooltip-left"
               type="button"
               disabled
               aria-label="Download CSV"
@@ -1556,7 +1564,7 @@
             >Share</button>
             <button
               id="copy-outliers-btn"
-              class="results-tool-btn"
+              class="results-tool-btn tooltip-right"
               type="button"
               disabled
               aria-label="Copy outliers"
