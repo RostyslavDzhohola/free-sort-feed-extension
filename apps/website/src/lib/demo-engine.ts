@@ -8,6 +8,7 @@
 // - the scan limit is locked while scanning, and a new one applies to the next scan, after Reset → Run.
 import {
   DEFAULT_MIN_VIEWS,
+  buildAgentPrompt,
   buildEmptyStateCopy,
   buildOutliersPlainText,
   findOutliers,
@@ -189,6 +190,18 @@ function reportState<T extends ReelLike>(state: ScanState<T>, followers: number)
 /** The extension's "Copy" report: a header naming the view, then "#1 | 1.4K views | 2.1×" and the URL per Reel. */
 export function plainTextReport<T extends ReelLike>(state: ScanState<T>, handle: string, followers: number): string {
   return buildOutliersPlainText(reportState(state, followers), handle);
+}
+
+/** The extension's Prompt button (1.3): a ready-made prompt for any AI agent, with the plain-text report inside. */
+export function agentPrompt<T extends ReelLike>(state: ScanState<T>, handle: string, followers: number): string {
+  return buildAgentPrompt({
+    platform: "instagram",
+    handle,
+    followers,
+    shownCount: state.result?.outliers.length ?? 0,
+    scannedCount: state.collected,
+    report: plainTextReport(state, handle, followers),
+  });
 }
 
 /** The header line over the ranked grid on the page: "6 of 36 Reels • 3,295 views • sorted by views ↓". */

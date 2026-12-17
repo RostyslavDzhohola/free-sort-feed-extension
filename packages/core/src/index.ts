@@ -66,3 +66,4 @@ export {
   type CsvExportContext,
   type SavedCsvExportContext,
 } from "./csv";
+export { buildAgentPrompt, type AgentPromptInput } from "./agent-prompt";

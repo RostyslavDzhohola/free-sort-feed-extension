@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { DATAFAST, RELEASE_1_1, SITE_INDEXABLE, SITE_URL } from "../site.config.mjs";
+import { DATAFAST, RELEASE_1_1, RELEASE_1_3, SITE_INDEXABLE, SITE_URL } from "../site.config.mjs";
 
 const dist = new URL("../dist/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, dist), "utf8");
@@ -270,4 +270,33 @@ test("the site is honest about its own analytics, and keeps the extension's clai
   assert.ok(privacy.includes("<code>tiktok.com</code>") && privacy.includes("Turn on TikTok"), "privacy lists the optional TikTok access");
   assert.ok(!privacy.includes("/promo/"), "no link to the unreleased video");
   assert.ok(html["/"].includes("it counts visits and button clicks with cookieless analytics"), "privacy band separates site and extension");
+});
+
+test("the Prompt button shows only once 1.3 is in the store, behind one flag", () => {
+  const home = html["/"];
+  if (RELEASE_1_3) {
+    assert.ok(home.includes('class="features-ai"') && home.includes("Hand it to your AI agent."), "Prompt feature");
+    assert.ok(home.includes("hand the list to your AI agent"), "hero line");
+    assert.match(home, /<button[^>]*data-panel-copy[^>]*>Copy<\/button>/, "demo panel keeps Copy");
+    assert.match(home, /<button[^>]*data-panel-prompt[^>]*>Prompt<\/button>/, "demo panel Prompt button");
+    assert.ok(home.includes("Pick the single best video and explain why it beat the rest."), "the sample prompt comes from the extension's wording");
+    return;
+  }
+  for (const page of Object.values(html)) {
+    assert.ok(!/data-panel-prompt|AI agent|features-ai/.test(page), "no 1.3 promises");
+  }
+  // The demo's script too: the off flag drops the brief and its status line from the bundle.
+  const scripts = [];
+  const walk = (url) => {
+    for (const name of readdirSync(url)) {
+      const child = new URL(name, url);
+      if (statSync(child).isDirectory()) walk(new URL(name + "/", url));
+      else if (name.endsWith(".js")) scripts.push(child);
+    }
+  };
+  walk(dist);
+  assert.ok(scripts.length > 0, "the build has client scripts");
+  for (const file of scripts) {
+    assert.ok(!/AI agent|video strategist/.test(readFileSync(file, "utf8")), `${file.pathname} has no 1.3 wording`);
+  }
 });
