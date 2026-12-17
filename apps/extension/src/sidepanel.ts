@@ -1,5 +1,5 @@
 import { startHotReload } from "./hot-reload";
-import { SAVED_REELS_KEY, keepScan, scanSnapshotKey } from "./shared/storage-keys";
+import { FEED_OVERLAY_KEY, SAVED_REELS_KEY, keepScan, scanSnapshotKey } from "./shared/storage-keys";
 import { CLOSE_PANEL_MESSAGE, panelPortName } from "./shared/panel-port";
 import { buildOutliersCsv, buildSavedCsv } from "./shared/export-csv";
 import { buildEmptyStateCopy } from "./shared/empty-state-copy";
@@ -91,6 +91,7 @@ const shareCopyCaptionBtn = document.getElementById("share-copy-caption-btn") as
 const shareCopyLinksBtn = document.getElementById("share-copy-links-btn") as HTMLButtonElement;
 const shareCloseBtn = document.getElementById("share-close-btn") as HTMLButtonElement;
 const emailLink = document.getElementById("email-link") as HTMLAnchorElement;
+const feedOverlaySwitch = document.getElementById("feed-overlay-switch") as HTMLButtonElement;
 
 const scanLimitSlider = document.getElementById("scan-limit-slider") as HTMLInputElement;
 const scanLimitValue = document.getElementById("scan-limit-value") as HTMLSpanElement;
@@ -3106,6 +3107,26 @@ shareOutliersBtn.addEventListener("click", function () {
 });
 
 shareCloseBtn.addEventListener("click", closeShareModal);
+// The Instagram feed overlay (feed-overlay.ts) reads the same key and follows it live.
+function showFeedOverlaySwitch(on: boolean): void {
+  feedOverlaySwitch.setAttribute("aria-checked", on ? "true" : "false");
+}
+chrome.storage.local.get(FEED_OVERLAY_KEY).then(function (stored) {
+  showFeedOverlaySwitch(stored[FEED_OVERLAY_KEY] !== false);
+}).catch(function () {
+  showFeedOverlaySwitch(true);
+});
+chrome.storage.onChanged.addListener(function (changes, area) {
+  if (area === "local" && FEED_OVERLAY_KEY in changes) showFeedOverlaySwitch(changes[FEED_OVERLAY_KEY]!.newValue !== false);
+});
+feedOverlaySwitch.addEventListener("click", function () {
+  const next = feedOverlaySwitch.getAttribute("aria-checked") !== "true";
+  showFeedOverlaySwitch(next);
+  chrome.storage.local.set({ [FEED_OVERLAY_KEY]: next }).catch(function () {
+    showFeedOverlaySwitch(!next);
+  });
+});
+
 emailLink.addEventListener("click", function (ev) {
   ev.preventDefault();
   void openMailto(emailLink.href);

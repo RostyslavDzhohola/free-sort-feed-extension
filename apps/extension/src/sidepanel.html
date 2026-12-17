@@ -898,6 +898,47 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    /* ── Feed overlay switch ─────────────────────── */
+    .feed-overlay-row {
+      margin-top: auto;
+      padding: 12px 0 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--text);
+    }
+    .feed-overlay-row + .footer { margin-top: 8px; }
+    .feed-overlay-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .feed-overlay-hint { font-size: 11px; color: var(--muted); }
+    .feed-switch {
+      position: relative;
+      flex: none;
+      width: 40px;
+      height: 22px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--surface-soft);
+      cursor: pointer;
+      padding: 0;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .feed-switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+      transition: transform 0.15s ease;
+    }
+    .feed-switch[aria-checked="true"] { background: var(--purple-key); border-color: var(--purple-key); }
+    .feed-switch[aria-checked="true"]::after { transform: translateX(18px); }
+    .feed-switch:focus-visible { outline: none; box-shadow: var(--focus-ring); }
     /* ── Footer ───────────────────────────────────── */
     .footer {
       margin-top: auto;
@@ -1600,6 +1641,14 @@
     </div>
     <p id="saved-status" class="status-msg"></p>
     <div id="saved-list" class="saved-list"></div>
+  </div>
+
+  <div class="feed-overlay-row">
+    <div class="feed-overlay-text">
+      <span id="feed-overlay-label">Stats on Instagram videos</span>
+      <span class="feed-overlay-hint">Views, followers and OUTLIER on each video in your feed and Reels</span>
+    </div>
+    <button id="feed-overlay-switch" class="feed-switch" type="button" role="switch" aria-checked="true" aria-labelledby="feed-overlay-label"></button>
   </div>
 
   <footer class="footer" aria-label="Footer">
