@@ -2,7 +2,7 @@ import { startHotReload } from "./hot-reload";
 import { SAVED_REELS_KEY, keepScan, scanSnapshotKey } from "./shared/storage-keys";
 import { CLOSE_PANEL_MESSAGE, panelPortName } from "./shared/panel-port";
 import { buildOutliersCsv, buildSavedCsv } from "./shared/export-csv";
-import { buildAgentBrief } from "./shared/agent-brief";
+import { buildAgentPrompt } from "./shared/agent-prompt";
 import { buildEmptyStateCopy } from "./shared/empty-state-copy";
 import { readProfileInfo, type ProfileInfo } from "./shared/read-profile";
 import {
@@ -73,6 +73,7 @@ const resultsMeta = document.getElementById("results-meta") as HTMLSpanElement;
 const resultsList = document.getElementById("results-list") as HTMLDivElement;
 const exportBtn = document.getElementById("export-btn") as HTMLButtonElement;
 const copyOutliersBtn = document.getElementById("copy-outliers-btn") as HTMLButtonElement;
+const promptOutliersBtn = document.getElementById("prompt-outliers-btn") as HTMLButtonElement;
 const shareOutliersBtn = document.getElementById("share-outliers-btn") as HTMLButtonElement;
 const savedList = document.getElementById("saved-list") as HTMLDivElement;
 const savedClearBtn = document.getElementById("saved-clear-btn") as HTMLButtonElement;
@@ -1398,6 +1399,7 @@ function getShareableState(): OutliersState | null {
 
 function setShareButtonsEnabled(enabled: boolean): void {
   copyOutliersBtn.disabled = !enabled;
+  promptOutliersBtn.disabled = !enabled;
   shareOutliersBtn.disabled = !enabled;
 }
 
@@ -3092,15 +3094,26 @@ copyOutliersBtn.addEventListener("click", function () {
     statusEl.className = "status-msg error";
     return;
   }
-  copyTextWithStatus(buildAgentBrief({
+  copyTextWithStatus(buildOutliersPlainText(state), "List copied.");
+  offerReviewPrompt("copy");
+});
+
+promptOutliersBtn.addEventListener("click", function () {
+  const state = getShareableState();
+  if (!state) {
+    statusEl.textContent = "No outliers available for a prompt yet.";
+    statusEl.className = "status-msg error";
+    return;
+  }
+  copyTextWithStatus(buildAgentPrompt({
     platform: state.platform,
     handle: lastKnownProfileRef ? lastKnownProfileRef.handle : null,
     followers: state.followers,
     shownCount: state.outliers.length,
     scannedCount: state.scannedCount,
     report: buildOutliersPlainText(state),
-  }), "Copied for your AI agent. Paste it into ChatGPT, Claude or any chat.");
-  offerReviewPrompt("copy");
+  }), "Prompt copied. Paste it into ChatGPT, Claude or any AI agent.");
+  offerReviewPrompt("prompt");
 });
 
 shareOutliersBtn.addEventListener("click", function () {

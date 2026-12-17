@@ -35,7 +35,7 @@ export const DATAFAST = process.env.DATAFAST !== "false" && {
 export const RELEASE_1_1 = process.env.RELEASE_1_1 !== "false";
 
 /**
- * Outliers 1.3: Copy for AI (the list with a brief for an AI agent) on the features list, the hero and the
+ * Outliers 1.3: the Prompt button (a ready-made AI agent prompt with the list inside) on the features list, the hero and the
  * demo panel. Off until 1.3 is live in the Chrome Web Store; RELEASE_1_3=true builds it for a preview.
  */
 export const RELEASE_1_3 = process.env.RELEASE_1_3 === "true";

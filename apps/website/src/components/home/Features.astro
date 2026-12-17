@@ -1,7 +1,7 @@
 ---
 // Chapter II: everything the side panel does. Every claim must match the store version of the extension
 // (apps/extension/src). The 1.1 list replaces it only when site.release11 is on (1.1 live in the store).
-import { buildAgentBrief } from "@outliers/core";
+import { buildAgentPrompt } from "@outliers/core";
 import Chapter from "../Chapter.astro";
 import { site } from "../../config/site";
 import "./features.css";
@@ -97,10 +97,9 @@ const release11: Feature[] = [
 
 const shown = site.release11 ? release11 : current;
 
-// Copy for AI (1.3): the brief it puts above the list, for a sample scan. Shows only when site.release13 is on.
-const sampleBrief = buildAgentBrief({ platform: "instagram", handle: null, followers: 12_400, shownCount: 9, scannedCount: 100, report: "" })
-  .split("\n---")[0]!
-  .trim();
+// The Prompt button (1.3): the prompt it copies, for a sample scan, up to the list. Shows only when site.release13 is on.
+const samplePrompt = buildAgentPrompt({ platform: "instagram", handle: null, followers: 12_400, shownCount: 9, scannedCount: 100, report: "" })
+  .trim() + "\n#1 | 214K views | 17.3×\nhttps://www.instagram.com/…\n…";
 ---
 
 <section class="section section-rule" id="features" aria-labelledby="features-title">
@@ -138,15 +137,15 @@ const sampleBrief = buildAgentBrief({ platform: "instagram", handle: null, follo
       site.release13 && (
         <div class="features-ai">
           <div>
-            <p class="smallcaps">New in 1.3 · Copy for AI</p>
+            <p class="smallcaps">New in 1.3 · Prompt</p>
             <h3>Hand it to your AI agent.</h3>
             <p>
-              Press <b>Copy for AI</b> and paste it into ChatGPT, Claude or any agent. The ranked list, with every video's numbers and link, comes with a brief that asks <b>which video is best and which format wins</b>: the hook, length, topic and structure the top videos share, plus 3 ideas for your next ones.
+              Press <b>Prompt</b> and paste it into ChatGPT, Claude or any AI agent. You get a ready-made prompt with the ranked list inside, every video's numbers and link, that asks <b>which video is best and which format wins</b>: the hook, length, topic and structure the top videos share, plus 3 ideas for your next ones.
             </p>
           </div>
           <figure>
-            <pre>{sampleBrief}</pre>
-            <figcaption>What Copy for AI puts above the list, for a sample scan.</figcaption>
+            <pre>{samplePrompt}</pre>
+            <figcaption>What Prompt copies, for a sample scan (list shortened).</figcaption>
           </figure>
         </div>
       )

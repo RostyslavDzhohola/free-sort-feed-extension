@@ -19,7 +19,7 @@ export const site = {
   /** Outliers 1.1 copy and promo video, off until 1.1 is live in the store. See site.config.mjs. */
   release11: RELEASE_1_1,
   promoVideo: RELEASE_1_1 ? PROMO_VIDEO : null,
-  /** Copy for AI, off until 1.3 is live in the store. See site.config.mjs. */
+  /** The Prompt button, off until 1.3 is live in the store. See site.config.mjs. */
   release13: RELEASE_1_3,
 } as const;
 

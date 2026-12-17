@@ -8,7 +8,7 @@
 // - the scan limit is locked while scanning, and a new one applies to the next scan, after Reset → Run.
 import {
   DEFAULT_MIN_VIEWS,
-  buildAgentBrief,
+  buildAgentPrompt,
   buildEmptyStateCopy,
   buildOutliersPlainText,
   findOutliers,
@@ -192,9 +192,9 @@ export function plainTextReport<T extends ReelLike>(state: ScanState<T>, handle:
   return buildOutliersPlainText(reportState(state, followers), handle);
 }
 
-/** The extension's "Copy for AI" text (1.3): a brief for an AI agent, then the plain-text report. */
-export function agentReport<T extends ReelLike>(state: ScanState<T>, handle: string, followers: number): string {
-  return buildAgentBrief({
+/** The extension's Prompt button (1.3): a ready-made prompt for any AI agent, with the plain-text report inside. */
+export function agentPrompt<T extends ReelLike>(state: ScanState<T>, handle: string, followers: number): string {
+  return buildAgentPrompt({
     platform: "instagram",
     handle,
     followers,

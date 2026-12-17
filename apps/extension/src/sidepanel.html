@@ -1553,12 +1553,20 @@
             >Share</button>
             <button
               id="copy-outliers-btn"
+              class="results-tool-btn"
+              type="button"
+              disabled
+              aria-label="Copy outliers"
+              data-tooltip="Copy the list below as plain text for external review or coaching."
+            >Copy</button>
+            <button
+              id="prompt-outliers-btn"
               class="results-tool-btn tooltip-right"
               type="button"
               disabled
-              aria-label="Copy for AI"
-              data-tooltip="Copy the list below with a brief for your AI agent: which video is best, and which format wins."
-            >Copy for AI</button>
+              aria-label="Copy a prompt for your AI agent"
+              data-tooltip="Copy a ready-made prompt with the list inside. Paste it into ChatGPT, Claude or any AI agent to find the best video and the format that wins."
+            >Prompt</button>
           </div>
         </div>
       </div>

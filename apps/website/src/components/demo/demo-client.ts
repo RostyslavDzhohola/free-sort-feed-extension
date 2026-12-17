@@ -25,7 +25,7 @@ import {
   gridMeta,
   hasPendingChanges,
   initialState,
-  agentReport,
+  agentPrompt,
   plainTextReport,
   progressText,
   resetScan,
@@ -92,6 +92,7 @@ function mount(root: HTMLElement): void {
     emptyDetail: el(PANEL_HOOKS.emptyDetail),
     csv: el<HTMLButtonElement>(PANEL_HOOKS.csv),
     copy: el<HTMLButtonElement>(PANEL_HOOKS.copy),
+    prompt: root.querySelector<HTMLButtonElement>(`[${PANEL_HOOKS.prompt}]`),
   };
   const page = {
     profiles: Array.from(root.querySelectorAll<HTMLButtonElement>("[data-demo-profile]")),
@@ -205,6 +206,7 @@ function mount(root: HTMLElement): void {
     const ready = phase === "done" && outliers.length > 0;
     panel.csv.disabled = !ready;
     panel.copy.disabled = !ready;
+    if (panel.prompt) panel.prompt.disabled = !ready;
   }
 
   /**
@@ -436,16 +438,22 @@ function mount(root: HTMLElement): void {
       setStatus("No outliers available to copy yet.");
       return;
     }
-    if (__RELEASE_1_3__) {
-      copyText(agentReport(state, profile.handle, profile.followers)).then((ok) =>
-        setStatus(ok ? "Copied for your AI agent. Paste it into ChatGPT, Claude or any chat." : "Copy failed. Please try again.")
-      );
-      return;
-    }
     copyText(plainTextReport(state, profile.handle, profile.followers)).then((ok) =>
       setStatus(ok ? "List copied." : "Copy failed. Please try again.")
     );
   });
+
+  if (__RELEASE_1_3__ && panel.prompt) {
+    panel.prompt.addEventListener("click", () => {
+      if (!state.result || state.result.outliers.length === 0) {
+        setStatus("No outliers available for a prompt yet.");
+        return;
+      }
+      copyText(agentPrompt(state, profile.handle, profile.followers)).then((ok) =>
+        setStatus(ok ? "Prompt copied. Paste it into ChatGPT, Claude or any AI agent." : "Copy failed. Please try again.")
+      );
+    });
+  }
 
   panel.list.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-copy-url]");

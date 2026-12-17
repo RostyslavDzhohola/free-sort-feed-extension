@@ -100,12 +100,13 @@ test("empty results use the extension's copy, with the limit hint only when the 
   assert.ok(!engine.emptyState(stopped, followers).detail.includes("Scanned"), "no hint after an early Stop");
 });
 
-test("Copy for AI (1.3) puts the extension's brief above the same report", () => {
+test("the Prompt button (1.3) wraps the same report in the extension's prompt", () => {
   const done = scan({ ...engine.DEFAULT_SETTINGS, scanLimit: 12 });
-  const text = engine.agentReport(done, "sample.studio", followers);
-  assert.match(text, /^I'm researching @sample\.studio's Instagram Reels to learn what makes them break out\. Below are 2 of the 12 Reels I scanned/);
-  assert.match(text, /The account has 18,400 followers/);
-  assert.ok(text.endsWith("---\n\n" + engine.plainTextReport(done, "sample.studio", followers)));
+  const text = engine.agentPrompt(done, "sample.studio", followers);
+  assert.match(text, /^You are a short-form video strategist\. Study the Reels below from @sample\.studio on Instagram/);
+  assert.match(text, /- Profile: @sample\.studio on Instagram, 18,400 followers/);
+  assert.match(text, /- List: 2 of the 12 Reels I scanned/);
+  assert.ok(text.endsWith("## Videos\n" + engine.plainTextReport(done, "sample.studio", followers)));
 });
 
 test("the plain-text report matches the extension's Copy format", () => {

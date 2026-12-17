@@ -272,17 +272,18 @@ test("the site is honest about its own analytics, and keeps the extension's clai
   assert.ok(html["/"].includes("it counts visits and button clicks with cookieless analytics"), "privacy band separates site and extension");
 });
 
-test("Copy for AI shows only once 1.3 is in the store, behind one flag", () => {
+test("the Prompt button shows only once 1.3 is in the store, behind one flag", () => {
   const home = html["/"];
   if (RELEASE_1_3) {
-    assert.ok(home.includes('class="features-ai"') && home.includes("Hand it to your AI agent."), "Copy for AI feature");
+    assert.ok(home.includes('class="features-ai"') && home.includes("Hand it to your AI agent."), "Prompt feature");
     assert.ok(home.includes("hand the list to your AI agent"), "hero line");
-    assert.match(home, /<button[^>]*data-panel-copy[^>]*>Copy for AI<\/button>/, "demo panel button");
-    assert.ok(home.includes("Tell me which video is the best and why."), "the sample brief comes from the extension's wording");
+    assert.match(home, /<button[^>]*data-panel-copy[^>]*>Copy<\/button>/, "demo panel keeps Copy");
+    assert.match(home, /<button[^>]*data-panel-prompt[^>]*>Prompt<\/button>/, "demo panel Prompt button");
+    assert.ok(home.includes("Pick the single best video and explain why it beat the rest."), "the sample prompt comes from the extension's wording");
     return;
   }
   for (const page of Object.values(html)) {
-    assert.ok(!/Copy for AI|AI agent|features-ai/.test(page), "no 1.3 promises");
+    assert.ok(!/data-panel-prompt|AI agent|features-ai/.test(page), "no 1.3 promises");
   }
   // The demo's script too: the off flag drops the brief and its status line from the bundle.
   const scripts = [];
@@ -296,6 +297,6 @@ test("Copy for AI shows only once 1.3 is in the store, behind one flag", () => {
   walk(dist);
   assert.ok(scripts.length > 0, "the build has client scripts");
   for (const file of scripts) {
-    assert.ok(!/AI agent|break out\. Below/.test(readFileSync(file, "utf8")), `${file.pathname} has no 1.3 wording`);
+    assert.ok(!/AI agent|video strategist/.test(readFileSync(file, "utf8")), `${file.pathname} has no 1.3 wording`);
   }
 });

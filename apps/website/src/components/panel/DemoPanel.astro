@@ -124,13 +124,8 @@ const modes = [
       <span><span data-panel-results-title>Outliers</span> <small data-panel-meta></small></span>
       <span class="sp-zone sp-zone-inline" data-zone="5">
         <button class="sp-tool" type="button" data-panel-csv aria-label="Download CSV">CSV</button>
-        {
-          site.release13 ? (
-            <button class="sp-tool" type="button" data-panel-copy aria-label="Copy for AI">Copy for AI</button>
-          ) : (
-            <button class="sp-tool" type="button" data-panel-copy aria-label="Copy the list as text">Copy</button>
-          )
-        }
+        <button class="sp-tool" type="button" data-panel-copy aria-label="Copy the list as text">Copy</button>
+        {site.release13 && <button class="sp-tool" type="button" data-panel-prompt aria-label="Copy a prompt for your AI agent">Prompt</button>}
         <Pin n={5} label={PANEL_ZONES[5]} />
       </span>
     </div>
