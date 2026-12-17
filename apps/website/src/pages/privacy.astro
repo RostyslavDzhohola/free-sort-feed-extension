@@ -103,11 +103,11 @@ import { site } from "../config/site";
     <ul class="doc-list">
       <li><b>What it records:</b> the pages you view, the site that sent you, your approximate location (country and city, from your IP address), your device type, browser and operating system, clicks on links that leave the site (such as <b>Add to Chrome</b>), and presses of the demo's <b>Run</b> button.</li>
       <li><b>How it tells visits apart:</b> by a hashed identifier made from your IP address, browser and this site's domain, with a salt that changes about every 24 hours. It can't recognise you from one day to the next. It may also keep a session value in your browser for the current tab.</li>
-      <li><b>Crawlers:</b> when a known bot (an AI assistant, a search engine or a training crawler) requests a page, the site's server reports the page, the bot's user agent and its IP address to DataFast. Requests from people aren't reported this way.</li>
+      <li><b>Crawlers:</b> when a known bot (an AI assistant, a search engine or a training crawler) requests a page, the site's server reports the page, the referring page if any, the bot's user agent and its IP address to DataFast. Requests from people aren't reported this way.</li>
       <li><b>What it never gets:</b> anything from the extension. The extension sends nothing to DataFast, and nothing to the developer.</li>
     </ul>
     <p>No ads, and no other third-party scripts. Fonts are served from the site itself. The site is hosted on Vercel, which keeps standard request logs, such as IP address and browser type, to run and protect the service.</p>
-    <p>To opt out, block <code>datafa.st</code> with any content blocker; the site works the same without it.</p>
+    <p>To opt out of visitor counting, block <code>datafa.st</code> with any content blocker; the site works the same without it. Crawler reports are sent by the server, not your browser, and only for known bots.</p>
   </DocSection>
 
   <DocSection numeral="VIII." title="Changes and contact" id="contact">

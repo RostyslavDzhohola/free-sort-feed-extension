@@ -4,6 +4,7 @@
 // files locally and posts known crawlers' requests to DataFast in the background (waitUntil), so pages never
 // wait on it. Like the browser script, it reports only on the production domain.
 import { trackAICrawlerRequest } from "@datafast/ai-crawl";
+import { next } from "@vercel/functions/middleware";
 import { DATAFAST } from "./site.config.mjs";
 
 export const config = {
@@ -15,7 +16,10 @@ interface RequestContext {
   waitUntil(promise: Promise<unknown>): void;
 }
 
-export default function middleware(request: Request, context: RequestContext): void {
-  if (!DATAFAST || new URL(request.url).hostname !== DATAFAST.domain) return;
-  trackAICrawlerRequest(request, context, { websiteId: DATAFAST.websiteId });
+export default function middleware(request: Request, context: RequestContext): Response {
+  if (DATAFAST && new URL(request.url).hostname === DATAFAST.domain) {
+    trackAICrawlerRequest(request, context, { websiteId: DATAFAST.websiteId });
+  }
+  // Every request continues to the static site, on the Edge and Node.js middleware runtimes alike.
+  return next();
 }

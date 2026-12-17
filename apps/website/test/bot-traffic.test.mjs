@@ -8,7 +8,7 @@ const { default: middleware, config } = await loadTs("../middleware.ts");
 const CHATGPT = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot";
 const CHROME = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
 
-/** Runs the middleware on one request; returns what it sent to DataFast. */
+/** Runs the middleware on one request; returns what it sent to DataFast and how many tasks it gave waitUntil. */
 async function run(url, userAgent) {
   const sent = [];
   const pending = [];
@@ -20,16 +20,17 @@ async function run(url, userAgent) {
   try {
     const headers = { "user-agent": userAgent, "x-real-ip": "203.0.113.10" };
     const result = middleware(new Request(url, { headers }), { waitUntil: (p) => pending.push(p) });
-    assert.equal(result, undefined, "the middleware never replaces the response");
+    assert.equal(result.headers.get("x-middleware-next"), "1", "every request continues to the static site");
     await Promise.all(pending);
   } finally {
     globalThis.fetch = realFetch;
   }
-  return sent;
+  return { sent, scheduled: pending.length };
 }
 
 test("a crawler's page request on the production domain is reported to DataFast", { skip: !DATAFAST }, async () => {
-  const sent = await run(`https://${DATAFAST.domain}/privacy/`, CHATGPT);
+  const { sent, scheduled } = await run(`https://${DATAFAST.domain}/privacy/`, CHATGPT);
+  assert.equal(scheduled, 1, "the report runs in the background through waitUntil");
   assert.equal(sent.length, 1);
   assert.equal(sent[0].endpoint, "https://datafa.st/api/ai-crawls");
   assert.equal(sent[0].body.websiteId, DATAFAST.websiteId);
@@ -40,16 +41,17 @@ test("a crawler's page request on the production domain is reported to DataFast"
 
 test("robots.txt and the sitemap count as crawler requests", { skip: !DATAFAST }, async () => {
   for (const path of ["/robots.txt", "/sitemap-index.xml"]) {
-    assert.equal((await run(`https://${DATAFAST.domain}${path}`, CHATGPT)).length, 1, path);
+    assert.equal((await run(`https://${DATAFAST.domain}${path}`, CHATGPT)).sent.length, 1, path);
   }
 });
 
 test("people, static files, previews and localhost send nothing", async () => {
   const domain = DATAFAST ? DATAFAST.domain : "outliers-extension.vercel.app";
-  assert.equal((await run(`https://${domain}/`, CHROME)).length, 0, "a person in Chrome");
-  assert.equal((await run(`https://${domain}/og-image.png`, CHATGPT)).length, 0, "an image");
+  assert.equal((await run(`https://${domain}/`, CHROME)).sent.length, 0, "a person in Chrome");
+  assert.equal((await run(`https://${domain}/og-image.png`, CHATGPT)).sent.length, 0, "an image");
   for (const host of ["outliers-extension-abc123-rostyslav-dzhoholas-projects.vercel.app", "localhost:4321"]) {
-    assert.equal((await run(`https://${host}/`, CHATGPT)).length, 0, host);
+    const { sent, scheduled } = await run(`https://${host}/`, CHATGPT);
+    assert.deepEqual([sent.length, scheduled], [0, 0], host);
   }
 });
 
