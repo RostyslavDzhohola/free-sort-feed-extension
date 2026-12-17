@@ -50,6 +50,15 @@ test("followersFromProfileInfo reads web_profile_info", async () => {
   assert.equal(followersFromProfileInfo(null), null);
 });
 
+test("mergeFollowerCache keeps the newer lookup per creator", async () => {
+  const { mergeFollowerCache } = await load();
+  const merged = mergeFollowerCache(
+    { alice: { followers: 1, at: 10 }, bob: { followers: 2, at: 30 } },
+    { bob: { followers: 3, at: 20 }, carol: { followers: 4, at: 5 }, alice: { followers: 9, at: 11 } }
+  );
+  assert.deepEqual(merged, { alice: { followers: 9, at: 11 }, bob: { followers: 2, at: 30 }, carol: { followers: 4, at: 5 } });
+});
+
 test.after(async () => {
   await rm(tempDirPath, { recursive: true, force: true });
 });

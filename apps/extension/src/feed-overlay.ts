@@ -8,6 +8,7 @@ import {
   followersFromProfileInfo,
   isFresh,
   mediaCode,
+  mergeFollowerCache,
   pruneFollowerCache,
   type FollowerCacheEntry,
 } from "./shared/feed-stats";
@@ -52,11 +53,12 @@ function init(): void {
   let layer: HTMLElement | null = null;
   const badges = new Map<HTMLVideoElement, HTMLElement>();
   const media = new Map<string, FeedMedia>();
-  const followerCache: Record<string, FollowerCacheEntry> = {};
+  let followerCache: Record<string, FollowerCacheEntry> = {};
   const queue: string[] = [];
   let lookupBusy = false;
   let backoffUntil = 0;
   let saveTimer: number | null = null;
+  let retryTimer: number | null = null;
   let frame: number | null = null;
   // The video each badge belongs to, and that video's post.
   const placed: Array<{ video: HTMLVideoElement; code: string; inArticle: boolean }> = [];
@@ -131,16 +133,33 @@ function init(): void {
     void runQueue();
   }
 
+  // Every Instagram tab keeps its own copy; saves merge with what other tabs stored, newer wins.
+  function adoptCache(incoming: Record<string, FollowerCacheEntry>): Record<string, FollowerCacheEntry> {
+    followerCache = pruneFollowerCache(mergeFollowerCache(followerCache, incoming), Date.now());
+    return followerCache;
+  }
+
   function remember(key: string, followers: number | null): void {
     followerCache[key] = { followers, at: Date.now() };
     if (saveTimer != null) return;
     saveTimer = window.setTimeout(function () {
       saveTimer = null;
-      const pruned = pruneFollowerCache(followerCache, Date.now());
-      chrome.storage.local.set({ [FOLLOWER_CACHE_KEY]: pruned }).catch(function () {
+      chrome.storage.local.get(FOLLOWER_CACHE_KEY).then(function (stored) {
+        const theirs = stored[FOLLOWER_CACHE_KEY] as Record<string, FollowerCacheEntry> | undefined;
+        return chrome.storage.local.set({ [FOLLOWER_CACHE_KEY]: adoptCache(theirs && typeof theirs === "object" ? theirs : {}) });
+      }).catch(function () {
         // Non-fatal: the count is looked up again next time.
       });
     }, 2000);
+  }
+
+  // After a backoff, carry on with whoever is still waiting.
+  function retryAfterBackoff(): void {
+    if (retryTimer != null) return;
+    retryTimer = window.setTimeout(function () {
+      retryTimer = null;
+      void runQueue();
+    }, Math.max(0, backoffUntil - Date.now()) + 250);
   }
 
   async function runQueue(): Promise<void> {
@@ -148,7 +167,10 @@ function init(): void {
     lookupBusy = true;
     try {
       while (queue.length > 0 && enabled) {
-        if (Date.now() < backoffUntil) break;
+        if (Date.now() < backoffUntil) {
+          retryAfterBackoff();
+          break;
+        }
         // Look up the creators still on screen first; anyone scrolled past waits.
         const onScreen = new Set(placedUsernames());
         const at = queue.findIndex((u) => onScreen.has(u));
@@ -165,6 +187,7 @@ function init(): void {
             // Rate limited or signed out: stop asking for a while.
             backoffUntil = Date.now() + LOOKUP_BACKOFF_MS;
             queue.unshift(key);
+            retryAfterBackoff();
             break;
           } else {
             remember(key, followersFromProfileInfo(await res.json()));
@@ -172,6 +195,7 @@ function init(): void {
         } catch {
           backoffUntil = Date.now() + LOOKUP_BACKOFF_MS;
           queue.unshift(key);
+          retryAfterBackoff();
           break;
         }
         schedulePaint();
@@ -316,14 +340,20 @@ function init(): void {
 
   chrome.storage.local.get([FEED_OVERLAY_KEY, FOLLOWER_CACHE_KEY]).then(function (stored) {
     const cached = stored[FOLLOWER_CACHE_KEY] as Record<string, FollowerCacheEntry> | undefined;
-    if (cached && typeof cached === "object") Object.assign(followerCache, pruneFollowerCache(cached, Date.now()));
+    if (cached && typeof cached === "object") adoptCache(cached);
     applyEnabled(stored[FEED_OVERLAY_KEY] !== false);
   }).catch(function () {
     applyEnabled(true);
   });
 
   chrome.storage.onChanged.addListener(function (changes, area) {
-    if (area === "local" && FEED_OVERLAY_KEY in changes) applyEnabled(changes[FEED_OVERLAY_KEY]!.newValue !== false);
+    if (area !== "local") return;
+    if (FEED_OVERLAY_KEY in changes) applyEnabled(changes[FEED_OVERLAY_KEY]!.newValue !== false);
+    const saved = changes[FOLLOWER_CACHE_KEY]?.newValue as Record<string, FollowerCacheEntry> | undefined;
+    if (saved && typeof saved === "object") {
+      adoptCache(saved);
+      schedulePaint();
+    }
   });
 
   window.addEventListener("scroll", schedulePaint, { passive: true, capture: true });

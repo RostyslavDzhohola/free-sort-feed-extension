@@ -57,6 +57,19 @@ export function pruneFollowerCache(
   return Object.fromEntries(kept);
 }
 
+/** Both caches in one, the newer lookup winning for a creator in both. */
+export function mergeFollowerCache(
+  a: Record<string, FollowerCacheEntry>,
+  b: Record<string, FollowerCacheEntry>
+): Record<string, FollowerCacheEntry> {
+  const out: Record<string, FollowerCacheEntry> = { ...a };
+  for (const [key, entry] of Object.entries(b)) {
+    const have = out[key];
+    if (!have || !(have.at >= entry.at)) out[key] = entry;
+  }
+  return out;
+}
+
 /** Follower count in Instagram's web_profile_info response, or null. */
 export function followersFromProfileInfo(json: unknown): number | null {
   const user = (json as { data?: { user?: { edge_followed_by?: { count?: unknown }; follower_count?: unknown } } } | null)?.data?.user;
