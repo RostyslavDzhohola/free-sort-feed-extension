@@ -14,6 +14,8 @@ let relayStore: RelayStore | null = null;
 // Shortcode → record id, rebuilt when the store gains or loses records.
 let index = new Map<string, string>();
 let indexedCount = -1;
+let lastForcedRebuild = 0;
+const FORCED_REBUILD_GAP_MS = 5000;
 
 function refreshIndex(store: RelayStore): void {
   const source = store.getSource();
@@ -37,8 +39,10 @@ function readFeedMedia(codes: string[]): FeedMediaMap {
   for (let i = 0; i < codes.length; i++) {
     const code = codes[i]!;
     let id = index.get(code);
-    if (!id) {
-      // Loaded since the last count check, with as many records leaving as arriving.
+    if (!id && Date.now() - lastForcedRebuild > FORCED_REBUILD_GAP_MS) {
+      // Loaded since the last count check, with as many records leaving as arriving. Posts
+      // the store never had (ads, say) stay missing, so this runs at most every few seconds.
+      lastForcedRebuild = Date.now();
       indexedCount = -1;
       refreshIndex(relayStore);
       id = index.get(code);
