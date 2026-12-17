@@ -314,6 +314,7 @@
     }
     .results-headline {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
@@ -463,11 +464,12 @@
       cursor: pointer;
     }
     #export-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    /* The four tools stay on one row; when the title needs the width, the row moves under it. */
     .results-tools {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      flex-wrap: wrap;
+      margin-left: auto;
       justify-content: flex-end;
     }
     .results-tool-btn {
@@ -481,6 +483,7 @@
       font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
+      flex: none;
     }
     .results-tool-btn:hover {
       background: #f8fafc;
