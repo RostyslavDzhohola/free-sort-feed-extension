@@ -94,3 +94,14 @@ test("formats metric phrases", async () => {
 test.after(async () => {
   await rm(tempDirPath, { recursive: true, force: true });
 });
+
+test("engagement minimums combine with the view rule independently of sort order", async () => {
+  const { selectVideos } = await load();
+  const matches = over => ids(selectVideos(VIDEOS, view(over), 2000));
+  assert.deepEqual(matches({ minComments: 80 }), [2, 3]);
+  assert.deepEqual(matches({ minLikes: 300, minComments: 80 }), [2]);
+  assert.deepEqual(matches({ minLikes: 0, minComments: 80, sortKey: "comments" }), [3, 2]);
+  assert.deepEqual(matches({ filterMode: "ratio5x", minComments: 80, sortKey: "likes" }), [2]);
+  assert.deepEqual(matches({ filterMode: "minViews", minLikes: 301 }), [1]);
+  assert.deepEqual(matches({ minLikes: 901 }), []);
+});

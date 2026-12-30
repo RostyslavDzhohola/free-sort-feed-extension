@@ -1,4 +1,5 @@
-import { parseCount } from "./shared/parse-count";
+import { instagramCounts, tileCount } from "./shared/tile-counts";
+import { engagementMinimum, filterLabel, scanSummary } from "./shared/scan-summary";
 import { readProfileInfo } from "./shared/read-profile";
 import { buildEmptyStateCopy } from "./shared/empty-state-copy";
 import { requestOpenVideo, requestPageMetrics } from "./shared/bridge";
@@ -7,6 +8,7 @@ import { SAVED_REELS_KEY } from "./shared/storage-keys";
 import {
   DEFAULT_VIEW,
   formatCount,
+  estimateMark,
   formatExact,
   formatMetricPhrase,
   formatMultiple,
@@ -27,6 +29,7 @@ interface TileRead {
   url: string;
   href: string;
   views: number | null;
+  estimated?: OutliersEntry["estimated"];
   likes: number | null;
   comments: number | null;
   thumbnailUrl: string | null;
@@ -75,6 +78,7 @@ function init(): void {
   // The one video the viewer was last asked to show, until it shows it.
   let _viewerPending: { id: string; timer: number; onPopState: () => void } | null = null;
 
+  let stopReason: OutliersState["stopReason"];
   const runCtx = {
     videoMap: new Map<string, CollectedVideo>(),
     isStopRequested: false,
@@ -118,7 +122,11 @@ function init(): void {
     const minViews = positiveOrNull(raw?.minViews) ?? DEFAULT_VIEW.minViews;
     const sortKey = isSortKey(raw?.sortKey) ? raw!.sortKey : DEFAULT_VIEW.sortKey;
     const sortDir = raw?.sortDir === "asc" ? "asc" : "desc";
-    return { filterMode, minViews, sortKey, sortDir };
+    return {
+      filterMode, minViews, sortKey, sortDir,
+      minLikes: engagementMinimum(raw?.minLikes),
+      minComments: engagementMinimum(raw?.minComments),
+    };
   }
 
   function getThresholdLabel(threshold: number | null): string {
@@ -181,123 +189,13 @@ function init(): void {
     return null;
   }
 
-  function nullIfNaN(n: number): number | null {
-    return Number.isFinite(n) ? n : null;
-  }
-
   function createInstagramAdapter(): PlatformAdapter {
     const REEL_HREF_RE = /\/reels?\/([^/?#]+)/i;
     const REEL_LINK_SELECTOR = 'a[href*="/reel/"], a[href*="/reels/"]';
 
-    function isHeartSvg(svg: SVGSVGElement): boolean {
-      const label = (svg.getAttribute("aria-label") ?? "").toLowerCase();
-      if (/like|heart|unlik/.test(label)) return true;
-      const parentLabel = svg.parentElement
-        ? (svg.parentElement.getAttribute("aria-label") ?? "").toLowerCase()
-        : "";
-      if (/like|heart|unlik/.test(parentLabel)) return true;
-      const paths = svg.querySelectorAll("path");
-      for (let i = 0; i < paths.length; i++) {
-        const d = paths[i]?.getAttribute("d") ?? "";
-        const curveCount = (d.match(/[CcQqSs]/g) ?? []).length;
-        if (curveCount >= 4) return true;
-      }
-      return false;
-    }
-
-    function isPlaySvg(svg: SVGSVGElement): boolean {
-      const label = (svg.getAttribute("aria-label") ?? "").toLowerCase();
-      if (/play|view|video|watch|reel/.test(label)) return true;
-      const parentLabel = svg.parentElement
-        ? (svg.parentElement.getAttribute("aria-label") ?? "").toLowerCase()
-        : "";
-      if (/play|view|video|watch|reel/.test(parentLabel)) return true;
-      if (svg.querySelectorAll("polygon").length > 0) return true;
-      const paths = svg.querySelectorAll("path");
-      for (let i = 0; i < paths.length; i++) {
-        const d = paths[i]?.getAttribute("d") ?? "";
-        const curveCount = (d.match(/[CcQqSs]/g) ?? []).length;
-        if (curveCount <= 1 && d.length < 80) return true;
-      }
-      return false;
-    }
-
-    function getNumberNearSvg(svg: SVGSVGElement): number {
-      const container = svg.parentElement;
-      if (!container) return NaN;
-      let text = container.textContent?.trim() ?? "";
-      let m = text.match(/([\d,.]+[KMBkmb]?)/);
-      if (m) return parseCount(m[1]);
-      const grandparent = container.parentElement;
-      if (grandparent) {
-        text = grandparent.textContent?.trim() ?? "";
-        m = text.match(/([\d,.]+[KMBkmb]?)/);
-        if (m) return parseCount(m[1]);
-      }
-      return NaN;
-    }
-
-    // The likes/comments overlay is a list inside the tile; its numbers are not views.
-    function outsideOverlay(el: Element, link: Element): boolean {
-      const list = el.closest("ul");
-      return !list || !link.contains(list);
-    }
-
-    function readViews(link: HTMLAnchorElement): number {
-      const ariaEls = link.querySelectorAll("[aria-label]");
-      for (let a = 0; a < ariaEls.length; a++) {
-        const label = ariaEls[a]?.getAttribute("aria-label") ?? "";
-        const m = label.match(/([\d,.]+[KMBkmb]?)\s*(views|plays|play)/i);
-        if (m) {
-          const views = parseCount(m[1]);
-          if (!isNaN(views)) return views;
-        }
-      }
-
-      const linkAria = link.getAttribute("aria-label") ?? "";
-      const lm = linkAria.match(/([\d,.]+[KMBkmb]?)\s*(views|plays|play)/i);
-      if (lm && !isNaN(parseCount(lm[1]))) return parseCount(lm[1]);
-
-      const svgs = Array.from(link.querySelectorAll("svg")).filter(function (svg) {
-        return outsideOverlay(svg, link);
-      });
-      for (let s = 0; s < svgs.length; s++) {
-        const svg = svgs[s]!;
-        if (isPlaySvg(svg) && !isHeartSvg(svg)) {
-          const num = getNumberNearSvg(svg);
-          if (!isNaN(num) && num > 0) return num;
-        }
-      }
-      for (let s = 0; s < svgs.length; s++) {
-        const svg = svgs[s]!;
-        const n = getNumberNearSvg(svg);
-        if (!isNaN(n) && n > 0 && !isHeartSvg(svg)) return n;
-      }
-
-      const spans = link.querySelectorAll("span");
-      let best = NaN;
-      for (let sp = 0; sp < spans.length; sp++) {
-        const span = spans[sp]!;
-        if (!outsideOverlay(span, link)) continue;
-        const txt = span.textContent?.trim() ?? "";
-        if (!/^[\d,.]+[KMBkmb]?$/.test(txt)) continue;
-        const parsed = parseCount(txt);
-        if (!isNaN(parsed) && parsed > 0 && (isNaN(best) || parsed > best)) best = parsed;
-      }
-      return best;
-    }
-
     function reelId(path: string): string | null {
       const m = path.match(REEL_HREF_RE);
       return m ? m[1]! : null;
-    }
-
-    // Likes and comments sit in the tile's hover overlay, in that order, before any hover.
-    function readOverlayCounts(link: HTMLAnchorElement): { likes: number | null; comments: number | null } {
-      const items = link.querySelectorAll("ul li");
-      const likes = items[0] ? nullIfNaN(parseCount(items[0].textContent)) : null;
-      const comments = items[1] ? nullIfNaN(parseCount(items[1].textContent)) : null;
-      return { likes, comments };
     }
 
     return {
@@ -316,21 +214,19 @@ function init(): void {
       readTiles: function () {
         const out: TileRead[] = [];
         const root = document.getElementById(APP_ROOT_ID);
-        const links = document.querySelectorAll(REEL_LINK_SELECTOR);
+        const links = Array.from(document.querySelectorAll<HTMLAnchorElement>(REEL_LINK_SELECTOR))
+          .filter(link => !root?.contains(link) && REEL_HREF_RE.test(link.getAttribute("href") ?? ""));
+        const counts = instagramCounts(links);
         for (let i = 0; i < links.length; i++) {
-          const link = links[i] as HTMLAnchorElement;
-          if (root && root.contains(link)) continue;
+          const link = links[i]!;
           const href = link.getAttribute("href");
           const m = href ? href.match(REEL_HREF_RE) : null;
           if (!href || !m) continue;
-          const overlay = readOverlayCounts(link);
           out.push({
             id: m[1]!,
             url: href.startsWith("http") ? href : "https://www.instagram.com" + href,
             href,
-            views: nullIfNaN(readViews(link)),
-            likes: overlay.likes,
-            comments: overlay.comments,
+            ...counts[i]!,
             thumbnailUrl: readThumbnailUrl(link),
           });
         }
@@ -421,12 +317,13 @@ function init(): void {
           } catch {
             // Keep the full URL
           }
-          const viewsEl = tile.querySelector('[data-e2e="video-views"]');
+          const views = tileCount(tile.querySelector('[data-e2e="video-views"]')?.textContent);
           out.push({
             id: m[2]!,
             url: link.href,
             href: path,
-            views: viewsEl ? nullIfNaN(parseCount(viewsEl.textContent)) : null,
+            views: views.value,
+            estimated: views.estimated ? ["views"] : [],
             likes: null,
             comments: null,
             thumbnailUrl: readThumbnailUrl(tile),
@@ -463,6 +360,7 @@ function init(): void {
           url: tile.url,
           href: tile.href,
           views: tile.views,
+          estimated: tile.estimated,
           ratio: 0,
           thumbnailUrl: tile.thumbnailUrl,
           platform: adapter.platform,
@@ -476,9 +374,11 @@ function init(): void {
         });
         continue;
       }
-      if (existing.views == null && tile.views != null) existing.views = tile.views;
-      if (existing.likes == null && tile.likes != null && !existing.likesHidden) existing.likes = tile.likes;
-      if (existing.comments == null && tile.comments != null) existing.comments = tile.comments;
+      for (const key of ["views", "likes", "comments"] as const) {
+        if (existing[key] != null || tile[key] == null || (key === "likes" && existing.likesHidden)) continue;
+        existing[key] = tile[key];
+        if (tile.estimated?.includes(key)) (existing.estimated ??= []).push(key);
+      }
       if (!existing.thumbnailUrl && tile.thumbnailUrl) existing.thumbnailUrl = tile.thumbnailUrl;
     }
 
@@ -487,11 +387,12 @@ function init(): void {
     runCtx.videoMap.forEach(function (video) {
       const m = exact[video.id];
       if (!m) return;
+      video.estimated = video.estimated?.filter(key => m[key] == null && !(key === "likes" && m.likesHidden));
       if (m.views != null) video.views = m.views;
       if (m.likesHidden) {
         video.likes = null;
         video.likesHidden = true;
-      } else if (m.likes != null) {
+      } else if (!video.likesHidden && m.likes != null) {
         video.likes = m.likes;
       }
       if (m.comments != null) video.comments = m.comments;
@@ -526,6 +427,7 @@ function init(): void {
         postedAt: video.postedAt,
         durationSec: video.durationSec,
         likesHidden: video.likesHidden,
+        estimated: video.estimated,
       };
       out.push(entry);
     });
@@ -549,8 +451,14 @@ function init(): void {
       minViews: view.filterMode === "minViews" ? view.minViews : null,
       sortKey,
       sortDir: view.sortDir,
-      activeThresholdLabel: getThresholdLabel(threshold),
+      activeThresholdLabel: filterLabel(getThresholdLabel(threshold), view),
       scannedCount: videos.length,
+      minLikes: view.minLikes,
+      minComments: view.minComments,
+      readableViews: videos.filter(v => v.views !== null).length,
+      missingEngagement: videos.filter(v => (view.filterMode === "all" || (threshold != null && v.views != null && v.views >= threshold))
+        && ((view.minLikes && v.likes == null) || (view.minComments && v.comments == null))).length,
+      stopReason,
       scanLimit: SCAN_LIMIT,
       outliers: selectVideos(videos, effectiveView, f),
       errorText: null,
@@ -731,12 +639,12 @@ function init(): void {
     saves: "M6.5 3.5h11v17l-5.5-3.8-5.5 3.8z",
   };
 
-  function statEl(key: string, value: number | null | undefined, active: boolean): HTMLElement {
+  function statEl(key: string, value: number | null | undefined, mark: string): HTMLElement {
     const span = document.createElement("span");
-    span.className = "outliers-card-stat" + (active ? " active" : "");
+    span.className = "outliers-card-stat";
     span.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="' + ICONS[key] + '"/></svg>';
-    span.appendChild(document.createTextNode(value == null ? "—" : formatCount(value)));
-    span.setAttribute("aria-label", (value == null ? "unknown" : formatExact(value)) + " " + key);
+    span.appendChild(document.createTextNode(value == null ? "—" : mark + formatCount(value)));
+    span.setAttribute("aria-label", (value == null ? "unknown" : mark + formatExact(value)) + " " + key);
     return span;
   }
 
@@ -778,7 +686,7 @@ function init(): void {
     if (multiple !== null && multiple >= 1 && sortKey !== "multiple") {
       const multEl = document.createElement("span");
       multEl.className = "outliers-card-multiple";
-      multEl.textContent = formatMultiple(multiple);
+      multEl.textContent = estimateMark(entry, "multiple") + formatMultiple(multiple);
       multEl.title = "Views ÷ followers";
       card.appendChild(multEl);
     }
@@ -787,14 +695,14 @@ function init(): void {
     info.className = "outliers-card-info";
     const primary = document.createElement("div");
     primary.className = "outliers-card-primary";
-    primary.textContent = formatMetricPhrase(sortKey, metricValue(entry, sortKey, f), entry.likesHidden);
+    primary.textContent = estimateMark(entry, sortKey) + formatMetricPhrase(sortKey, metricValue(entry, sortKey, f), entry.likesHidden);
     info.appendChild(primary);
 
     // The other counts; the one it's sorted by is the headline, so it isn't repeated here.
     const stats = document.createElement("div");
     stats.className = "outliers-card-stats";
     for (const key of countKeys()) {
-      if (key !== sortKey) stats.appendChild(statEl(key, entry[key], false));
+      if (key !== sortKey) stats.appendChild(statEl(key, entry[key], estimateMark(entry, key)));
     }
     info.appendChild(stats);
     card.appendChild(info);
@@ -1008,14 +916,14 @@ function init(): void {
       stats.setAttribute("data-shown", shown);
       stats.replaceChildren();
       for (const key of countKeys()) {
-        const stat = statEl(key, entry[key], false);
+        const stat = statEl(key, entry[key], estimateMark(entry, key));
         stat.className = "outliers-nav-stat";
         stats.appendChild(stat);
       }
       if (multiple !== null) {
         const chip = document.createElement("span");
         chip.className = "outliers-nav-stat multiple";
-        chip.textContent = formatMultiple(multiple);
+        chip.textContent = estimateMark(entry, "multiple") + formatMultiple(multiple);
         chip.title = "Views ÷ followers";
         stats.appendChild(chip);
       }
@@ -1151,12 +1059,19 @@ function init(): void {
     const sortKey = state.sortKey ?? "views";
     const meta = document.createElement("div");
     meta.className = "outliers-app-meta";
-    meta.textContent = state.outliers.length + " of " + state.scannedCount + " " + NOUN
+    meta.textContent = state.outliers.length + " of " + state.scannedCount + " " + videoNoun(adapter.platform, state.scannedCount !== 1)
       + " • " + state.activeThresholdLabel
       + " • sorted by " + sortLabel(sortKey).toLowerCase() + (state.sortDir === "asc" ? " ↑" : " ↓");
 
     header.appendChild(title);
     header.appendChild(meta);
+    const summary = scanSummary(state);
+    if (summary) {
+      const note = document.createElement("div");
+      note.className = "outliers-app-meta";
+      note.textContent = summary;
+      header.appendChild(note);
+    }
     shell.appendChild(header);
 
     if (state.outliers.length === 0) {
@@ -1168,6 +1083,9 @@ function init(): void {
         minViews: state.minViews,
         scanLimit: state.scanLimit,
         scannedCount: state.scannedCount,
+        readableViews: state.readableViews,
+        minLikes: state.minLikes,
+        minComments: state.minComments,
       });
       const empty = document.createElement("div");
       empty.className = "outliers-empty";
@@ -1215,7 +1133,9 @@ function init(): void {
       minViews: view.filterMode === "minViews" ? view.minViews : null,
       sortKey: view.sortKey,
       sortDir: view.sortDir,
-      activeThresholdLabel: getThresholdLabel(threshold),
+      activeThresholdLabel: filterLabel(getThresholdLabel(threshold), view),
+      minLikes: view.minLikes,
+      minComments: view.minComments,
       scannedCount: runCtx.videoMap.size,
       scanLimit: SCAN_LIMIT,
       outliers: [],
@@ -1224,6 +1144,7 @@ function init(): void {
   }
 
   function resetRunContext(): void {
+    stopReason = undefined;
     runCtx.videoMap.clear();
     runCtx.isStopRequested = false;
     runCtx.isFinalizing = false;
@@ -1246,9 +1167,9 @@ function init(): void {
 
     if (runCtx.videoMap.size === 0) {
       reportError(
-        adapter.platform === "tiktok"
-          ? "Couldn’t find any videos on this profile. It may be private or have no posts yet."
-          : "Couldn’t find any Reels on this page. Make sure the Reels tab shows videos, then try again."
+        stopReason === "site" ? "The site couldn’t load the grid. Refresh the profile and retry."
+          : stopReason === "stopped" ? "Stopped before any videos loaded. Run again when the grid is visible."
+          : "No videos loaded. Check that the profile grid is visible, then retry."
       );
       return;
     }
@@ -1268,6 +1189,15 @@ function init(): void {
     runCtx.isFinalizing = true;
     cancelPendingScroll();
     collectVisibleVideos();
+    const siteError = /^(?:something went wrong|couldn.t load|failed to load|please try again later)\b/im;
+    const errorShown = Array.from(document.querySelectorAll<HTMLElement>(
+      'main [role="alert"], main h2, main p, [data-e2e="user-post-item-list"], [data-e2e="user-post-item-list"] + div'
+    )).some(el => !el.closest("header, a") && el.getClientRects().length && siteError.test(el.innerText.trim()))
+      || (runCtx.videoMap.size === 0 && siteError.test(document.body.innerText));
+    stopReason = runCtx.isStopRequested ? "stopped"
+      : SCAN_LIMIT !== null && runCtx.videoMap.size >= SCAN_LIMIT ? "limit"
+      : errorShown ? "site"
+      : runCtx.scrollAttempts >= MAX_SCROLL_ATTEMPTS ? "safety" : "stalled";
     // Emit one last progressive snapshot before final render so the side panel stays live.
     updateState(buildState("scanning", "analyzing"));
 
@@ -1388,6 +1318,7 @@ function init(): void {
       scanLimit: SCAN_LIMIT,
       videos: Array.from(runCtx.videoMap.values()),
       savedAt: _scannedAt,
+      stopReason,
     };
   }
 
@@ -1411,6 +1342,7 @@ function init(): void {
   function restore(saved: ScanSnapshot): void {
     _runGeneration++;
     resetRunContext();
+    stopReason = saved.stopReason;
     _scannedAt = typeof saved.savedAt === "number" ? saved.savedAt : Date.now();
     for (const video of saved.videos) {
       if (video?.id) runCtx.videoMap.set(video.id, video);

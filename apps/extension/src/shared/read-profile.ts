@@ -194,7 +194,7 @@ export function readProfileInfo(): ProfileInfo | null {
     const el = candidates[i]!;
     if (el.children.length === 0 || el.closest("h1, h2")) continue;
     const text = (el.textContent ?? "").replace(/ /g, " ").trim();
-    const m = text.match(/^([\d.,]+\s*[KMBkmb]?)\s+followers?$/i);
+    const m = text.match(/^((?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|[\d.,]+)\s*[KMBkmb]?)\s+followers?$/i);
     if (!m) continue;
     const shown = parseCount(m[1]);
     const exact = parseCount(el.querySelector("[title]")?.getAttribute("title"));
@@ -215,7 +215,7 @@ export function readProfileInfo(): ProfileInfo | null {
   const content = meta?.getAttribute("content") ?? "";
   const owner = content.match(/\(@([A-Za-z0-9._]+)\)/);
   if (owner && owner[1]!.toLowerCase() === username) {
-    const m = content.match(/([\d,.]+[KMBkmb]?)\s+Followers/i);
+    const m = content.match(/((?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|[\d,.]+)\s*[KMBkmb]?)\s+Followers/i);
     const count = parseCount(m?.[1]);
     if (!isNaN(count) && count > 0) {
       return { platform: "instagram", handle: username, headerMatches: true, followers: count, onScanTab };

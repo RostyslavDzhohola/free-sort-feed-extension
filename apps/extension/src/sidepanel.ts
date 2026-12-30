@@ -3,6 +3,7 @@ import { SAVED_REELS_KEY, keepScan, scanSnapshotKey } from "./shared/storage-key
 import { CLOSE_PANEL_MESSAGE, panelPortName } from "./shared/panel-port";
 import { buildOutliersCsv, buildSavedCsv } from "./shared/export-csv";
 import { buildAgentPrompt } from "./shared/agent-prompt";
+import { engagementMinimum, filterLabel, scanSummary } from "./shared/scan-summary";
 import { buildEmptyStateCopy } from "./shared/empty-state-copy";
 import { readProfileInfo, type ProfileInfo } from "./shared/read-profile";
 import {
@@ -21,6 +22,7 @@ import {
 import {
   DEFAULT_MIN_VIEWS,
   DEFAULT_VIEW,
+  estimateMark,
   formatCount,
   formatExact,
   formatMetricPhrase,
@@ -54,6 +56,13 @@ if (__OUTLIERS_WATCH__) {
 }
 
 // ── DOM refs ──────────────────────────────────────────────────────────────
+const minLikesInput = document.getElementById("min-likes") as HTMLInputElement;
+const minCommentsInput = document.getElementById("min-comments") as HTMLInputElement;
+const clearEngagement = document.getElementById("clear-engagement") as HTMLButtonElement;
+const engagementSummary = document.getElementById("engagement-summary") as HTMLElement;
+const engagementHelp = document.getElementById("engagement-help") as HTMLElement;
+const scanSummaryEl = document.getElementById("scan-summary") as HTMLElement;
+const scanLimitLabel = document.getElementById("scan-limit-label") as HTMLLabelElement;
 const statsArea = document.getElementById("stats-area") as HTMLDivElement;
 const mainView = document.getElementById("main-view") as HTMLDivElement;
 const savedView = document.getElementById("saved-view") as HTMLDivElement;
@@ -173,19 +182,18 @@ let helpTooltipOpen = false;
 let reviewPromptState: ReviewPromptState = createDefaultReviewPromptState();
 let reviewPromptShownThisSession = false;
 let reviewPromptClosedThisSession = false;
-let reviewPromptDelayTimer: number | null = null;
 let reviewPromptDevMode: ReviewPromptDevMode = "auto";
 let storyCardGenerationInFlight = false;
 
 const savedByUrl = new Map<string, SavedReel>();
 // Until the first restore after the panel opens, a scan found on the page takes the panel's
-// opening Show/Sort (DEFAULT_VIEW) instead of handing its own back to the controls.
+// saved filters and sort order instead of handing its own back to the controls.
 let openingViewPending = true;
 
 // ── Storage keys ──────────────────────────────────────────────────────────
 const SCAN_LIMIT_KEY = "outliers_scan_limit";
 const MIN_VIEWS_KEY = "outliers_min_views";
-// Show and Sort used to be remembered here; every panel now opens on DEFAULT_VIEW.
+const VIEW_KEY = "outliers_view_v2";
 const RETIRED_VIEW_KEYS = ["outliers_filter_mode", "outliers_sort_key", "outliers_sort_dir"];
 const REVIEW_PROMPT_STATE_KEY = "outliers_review_prompt_state";
 // Persisted in localStorage so you can flip modal testing modes quickly.
@@ -199,8 +207,6 @@ const REVIEW_PROMPT_MAX_PROMPTS_PER_DAY = 2;
 const REVIEW_URL = "https://chromewebstore.google.com/detail/outliers/heogkfpbeagpoodininnfhdgjmpdalgj/reviews";
 // Keep activation broad: any finished scan with at least one result counts as a success.
 const REVIEW_PROMPT_MIN_OUTLIERS = 1;
-// On a later panel open, wait a moment so the ask doesn't land on top of loading.
-const REVIEW_PROMPT_OPEN_DELAY_MS = 1_500;
 // Wait before reconnecting the panel port, so a failing connect can't spin.
 const PANEL_RECONNECT_MS = 500;
 // After this long without a follower count on a profile, stop showing the spinner and explain.
@@ -278,7 +284,7 @@ function paintRange(slider: HTMLInputElement): void {
 }
 
 function formatScanLimitValue(limit: number | null): string {
-  const noun = currentPlatform === "tiktok" ? "videos" : currentPlatform === "instagram" ? "Reels" : "videos";
+  const noun = currentPlatform ? videoNoun(currentPlatform, limit !== 1) : limit === 1 ? "video" : "videos";
   return limit === null ? "All " + noun : formatExact(limit) + " " + noun;
 }
 
@@ -524,12 +530,6 @@ function setReviewPromptDebug(message: string): void {
   reviewDevDebugEl.textContent = "Review modal: " + message;
 }
 
-function clearReviewPromptDelayState(): void {
-  if (reviewPromptDelayTimer == null) return;
-  clearTimeout(reviewPromptDelayTimer);
-  reviewPromptDelayTimer = null;
-}
-
 function cycleReviewPromptDevMode(): void {
   // Simple cycle keeps testing quick: AUTO -> FORCE ON -> FORCE OFF -> AUTO.
   if (reviewPromptDevMode === "auto") reviewPromptDevMode = "forceOn";
@@ -744,12 +744,32 @@ function saveMinViews(minViews: number | null): void {
   }
 }
 
-function forgetSavedView(): void {
+function loadView(): ViewSettings {
   try {
     for (const key of RETIRED_VIEW_KEYS) localStorage.removeItem(key);
+    const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? "null");
+    if (saved && isFilterMode(saved.filterMode) && isSortKey(saved.sortKey)) {
+      return {
+        filterMode: saved.filterMode,
+        sortKey: saved.sortKey,
+        sortDir: saved.sortDir === "asc" ? "asc" : "desc",
+        minViews: loadMinViews() ?? DEFAULT_MIN_VIEWS,
+        minLikes: engagementMinimum(saved.minLikes),
+        minComments: engagementMinimum(saved.minComments),
+      };
+    }
   } catch {
-    // Non-fatal
+    // Invalid or unavailable local preferences.
   }
+  return DEFAULT_VIEW;
+}
+
+function syncEngagement(view: Pick<ViewSettings, "minLikes" | "minComments">): void {
+  const likes = String(engagementMinimum(view.minLikes) || "");
+  const comments = String(engagementMinimum(view.minComments) || "");
+  if (minLikesInput.value !== likes) minLikesInput.value = likes;
+  if (minCommentsInput.value !== comments) minCommentsInput.value = comments;
+  engagementSummary.textContent = filterLabel("Engagement filters", view);
 }
 
 /** The sort key shown for the current platform; a TikTok-only key falls back to views on Instagram. */
@@ -791,6 +811,10 @@ function syncSortUI(): void {
   }
   const key = effectiveSortKey();
   sortKeySelect.value = key;
+  engagementHelp.hidden = key !== "engagement";
+  engagementHelp.textContent = (currentPlatform === "tiktok"
+    ? "Likes + comments + available shares and saves"
+    : "Likes + comments") + " as a percentage of views. Requires both counts and at least one view.";
   const label = sortDirLabel(key, selectedSortDir);
   sortDirBtn.textContent = label.text;
   sortDirBtn.setAttribute("aria-label", label.aria);
@@ -801,6 +825,8 @@ function currentView(): ViewSettings {
   return {
     filterMode: selectedFilterMode,
     minViews: resolveMinViewsForRun(),
+    minLikes: engagementMinimum(minLikesInput.valueAsNumber),
+    minComments: engagementMinimum(minCommentsInput.valueAsNumber),
     sortKey: effectiveSortKey(),
     sortDir: selectedSortDir,
   };
@@ -840,6 +866,9 @@ function setFilterControlsDisabled(disabled: boolean): void {
     filterModeBtns[i]!.disabled = disabled;
   }
   minViewsSlider.disabled = disabled || selectedFilterMode !== "minViews";
+  minLikesInput.disabled = disabled;
+  minCommentsInput.disabled = disabled;
+  clearEngagement.disabled = disabled;
   sortKeySelect.disabled = disabled;
   sortDirBtn.disabled = disabled;
 }
@@ -968,7 +997,7 @@ function renderSavedReels(): void {
 
     const primary = document.createElement("div");
     primary.className = "result-primary";
-    primary.textContent = formatMetricPhrase("views", reel.views ?? null);
+    primary.textContent = estimateMark(reel, "views") + formatMetricPhrase("views", reel.views ?? null);
 
     const meta = document.createElement("div");
     meta.className = "saved-meta";
@@ -1066,12 +1095,12 @@ function buildMetricChips(entry: OutliersEntry, followers: number | null, active
     const value = metricValue(entry, key, followers);
     const exact = value === null
       ? (key === "likes" && entry.likesHidden ? "Likes hidden by the creator" : "Not shown for this video")
-      : formatExact(value) + " " + key;
-    wrap.appendChild(metricChip("", value === null ? "—" : formatCount(value), exact, METRIC_ICONS[key]));
+      : estimateMark(entry, key) + formatExact(value) + " " + key;
+    wrap.appendChild(metricChip("", value === null ? "—" : estimateMark(entry, key) + formatCount(value), exact, METRIC_ICONS[key]));
   }
   const multiple = viewsMultiple(entry, followers);
   if (multiple !== null && activeKey !== "multiple") {
-    wrap.appendChild(metricChip("multiple", formatMultiple(multiple), "Views ÷ followers"));
+    wrap.appendChild(metricChip("multiple", estimateMark(entry, "multiple") + formatMultiple(multiple), "Views ÷ followers"));
   }
   const postedAt = metricValue(entry, "date", followers);
   if (postedAt !== null && activeKey !== "date") {
@@ -1319,35 +1348,33 @@ function updateReviewPromptVisibility(state: OutliersState | null): void {
 
   // Dev mode lets you quickly force the modal on/off without clearing storage.
   if (reviewPromptDevMode === "forceOff") {
-    clearReviewPromptDelayState();
     setReviewPromptDebug("forced OFF by dev mode");
     hideReviewPrompt();
     return;
   }
   if (reviewPromptDevMode === "forceOn") {
-    clearReviewPromptDelayState();
     setReviewPromptDebug("forced ON by dev mode");
     showReviewPrompt();
     return;
   }
 
-  // Record the first finished scan with results so a later open or export can ask.
+  // Record the first finished scan with results for eligibility after a successful action.
   if (state && state.status === "done" && state.outliers.length >= REVIEW_PROMPT_MIN_OUTLIERS) {
     ensureFirstSuccessfulScanRecorded(new Date());
   }
 
-  if (state?.status === "scanning" || !reviewPromptShownThisSession || reviewPromptClosedThisSession) {
+  if (state?.status !== "done" || !state.outliers.length || !reviewPromptShownThisSession || reviewPromptClosedThisSession) {
     hideReviewPrompt();
     return;
   }
   showReviewPrompt();
 }
 
-// The ask comes at a win (an export, a copy, a story card) or on a later panel open, never mid-scan.
+// The ask comes at a win (an export, a copy, a story card) only.
 function offerReviewPrompt(reason: string): void {
   if (reviewPromptDevMode !== "auto") return;
   if (reviewPromptShownThisSession || reviewPromptClosedThisSession) return;
-  if (currentRenderedState?.status === "scanning") return;
+  if (currentRenderedState?.status !== "done" || !currentRenderedState.outliers.length) return;
   const now = new Date();
   if (!isReviewPromptEligible(now, reviewPromptState)) {
     if (isWithinCooldown(reviewPromptState.lastReviewVisitAt, now.getTime(), REVIEW_PROMPT_POST_REVIEW_COOLDOWN_MS)) {
@@ -1370,7 +1397,7 @@ function offerReviewPrompt(reason: string): void {
 
 function setProgress(scannedCount: number, scanLimit: number | null): void {
   progressArea.style.display = "block";
-  const noun = videoNoun(currentPlatform);
+  const noun = videoNoun(currentPlatform, (scanLimit ?? scannedCount) !== 1);
   if (scanLimit !== null && scanLimit > 0) {
     const pct = Math.min(100, (scannedCount / scanLimit) * 100);
     progressFill.style.width = pct + "%";
@@ -1406,7 +1433,7 @@ function setShareButtonsEnabled(enabled: boolean): void {
 // "#1 | 1.2K comments | 120K views | 4.5K likes | 12.4x", led by the metric the list is sorted by.
 function formatOutlierLine(reel: OutliersEntry, rank: number, state: OutliersState): string {
   const sortKey = state.sortKey ?? "views";
-  const parts = ["#" + rank, formatMetricPhrase(sortKey, metricValue(reel, sortKey, state.followers), reel.likesHidden)];
+  const parts = ["#" + rank, estimateMark(reel, sortKey) + formatMetricPhrase(sortKey, metricValue(reel, sortKey, state.followers), reel.likesHidden)];
   const platform = reel.platform ?? "instagram";
   const others: SortKey[] = platform === "tiktok"
     ? ["views", "likes", "comments", "shares", "saves"]
@@ -1415,10 +1442,10 @@ function formatOutlierLine(reel: OutliersEntry, rank: number, state: OutliersSta
     const key = others[i]!;
     if (key === sortKey) continue;
     const value = metricValue(reel, key, state.followers);
-    if (value !== null) parts.push(formatMetricPhrase(key, value));
+    if (value !== null) parts.push(estimateMark(reel, key) + formatMetricPhrase(key, value));
   }
   const multiple = viewsMultiple(reel, state.followers);
-  if (multiple !== null && sortKey !== "multiple") parts.push(formatMultiple(multiple));
+  if (multiple !== null && sortKey !== "multiple") parts.push(estimateMark(reel, "multiple") + formatMultiple(multiple));
   return parts.join(" | ");
 }
 
@@ -1470,9 +1497,12 @@ function buildTopLinksText(state: OutliersState): string {
   }).join("\n");
 }
 
-function copyTextWithStatus(text: string, successMessage: string): void {
+function copyTextWithStatus(text: string, successMessage: string, reviewReason?: string): void {
+  const scan = currentRenderedState;
   navigator.clipboard.writeText(text).then(function () {
+    if (scan !== currentRenderedState) return;
     statusEl.textContent = successMessage;
+    if (reviewReason) offerReviewPrompt(reviewReason);
     statusEl.className = "status-msg";
   }).catch(function () {
     statusEl.textContent = "Copy failed. Please try again.";
@@ -1938,7 +1968,7 @@ async function buildStoryCardBlob(state: OutliersState): Promise<StoryCardBuildR
 
       ctx.fillStyle = "#ffffff";
       ctx.font = "800 50px " + FONT;
-      drawTruncatedText(ctx, formatMetricPhrase(sortKey, metricValue(reel, sortKey, state.followers), reel.likesHidden), cardX + 248, y + 122, 660);
+      drawTruncatedText(ctx, estimateMark(reel, sortKey) + formatMetricPhrase(sortKey, metricValue(reel, sortKey, state.followers), reel.likesHidden), cardX + 248, y + 122, 660);
 
       const others: string[] = [];
       const keys: SortKey[] = ["views", "likes", "comments"];
@@ -1946,7 +1976,7 @@ async function buildStoryCardBlob(state: OutliersState): Promise<StoryCardBuildR
         const key = keys[k]!;
         if (key === sortKey) continue;
         const value = metricValue(reel, key, state.followers);
-        if (value !== null) others.push(formatMetricPhrase(key, value));
+        if (value !== null) others.push(estimateMark(reel, key) + formatMetricPhrase(key, value));
       }
       ctx.fillStyle = "#e9d5ff";
       ctx.font = "700 32px " + FONT;
@@ -1956,7 +1986,7 @@ async function buildStoryCardBlob(state: OutliersState): Promise<StoryCardBuildR
       ctx.fillStyle = "#cbb7e6";
       ctx.font = "600 26px " + FONT;
       const tail = multiple !== null && sortKey !== "multiple"
-        ? formatMultiple(multiple) + " follower reach"
+        ? estimateMark(reel, "multiple") + formatMultiple(multiple) + " follower reach"
         : reel.url.replace(/^https?:\/\//, "");
       drawTruncatedText(ctx, tail, cardX + 248, y + 236, 660);
       y += 316;
@@ -2196,7 +2226,9 @@ function renderResults(outliers: OutliersEntry[], scannedCount: number, state: O
   resultsTitle.textContent = state.filterMode === "all"
     ? noun.charAt(0).toUpperCase() + noun.slice(1)
     : "Outliers";
-  resultsMeta.textContent = "— " + outliers.length + " of " + scannedCount + " " + noun;
+  resultsMeta.textContent = "— " + outliers.length + " of " + scannedCount + " " + videoNoun(state.platform ?? currentPlatform, scannedCount !== 1);
+  const summary = scanSummary(state);
+  if (scanSummaryEl.textContent !== summary) scanSummaryEl.textContent = summary;
   clearElement(resultsList);
   const sortKey = state.sortKey ?? "views";
 
@@ -2209,6 +2241,9 @@ function renderResults(outliers: OutliersEntry[], scannedCount: number, state: O
       minViews: state.minViews,
       scanLimit: state.scanLimit,
       scannedCount: state.scannedCount,
+      minLikes: state.minLikes,
+      minComments: state.minComments,
+      readableViews: state.readableViews,
     });
     const empty = document.createElement("div");
     empty.className = "empty-msg";
@@ -2238,7 +2273,7 @@ function renderResults(outliers: OutliersEntry[], scannedCount: number, state: O
     info.className = "result-info";
     const primary = document.createElement("div");
     primary.className = "result-primary";
-    primary.textContent = formatMetricPhrase(sortKey, metricValue(reel, sortKey, state.followers), reel.likesHidden);
+    primary.textContent = estimateMark(reel, sortKey) + formatMetricPhrase(sortKey, metricValue(reel, sortKey, state.followers), reel.likesHidden);
     info.appendChild(primary);
     info.appendChild(buildMetricChips(reel, state.followers, sortKey));
 
@@ -2300,6 +2335,7 @@ function hideResults(): void {
 }
 
 function setButtonsForIdle(): void {
+  scanLimitLabel.textContent = "Scan limit";
   runBtn.style.display = "block";
   stopBtn.style.display = "none";
   resetBtn.style.display = "none";
@@ -2309,6 +2345,7 @@ function setButtonsForIdle(): void {
 }
 
 function setButtonsForScanning(): void {
+  scanLimitLabel.textContent = "Scan limit";
   runBtn.style.display = "none";
   stopBtn.style.display = "block";
   stopBtn.disabled = false;
@@ -2320,6 +2357,7 @@ function setButtonsForScanning(): void {
 }
 
 function setButtonsForDone(): void {
+  scanLimitLabel.textContent = "Next scan limit";
   runBtn.style.display = "none";
   stopBtn.style.display = "none";
   resetBtn.style.display = "block";
@@ -2350,6 +2388,7 @@ function renderState(rawState: OutliersState, syncControls = false): void {
 
   if (syncControls) {
     syncFilterModeUI(state.filterMode);
+    syncEngagement(state);
     if (state.minViews) syncMinViewsUI(state.minViews);
     if (state.sortKey) selectedSortKey = state.sortKey;
     if (state.sortDir) selectedSortDir = state.sortDir;
@@ -2360,7 +2399,7 @@ function renderState(rawState: OutliersState, syncControls = false): void {
   statusEl.textContent = "";
   statusEl.className = "status-msg";
 
-  showStats(state.activeThresholdLabel);
+  showStats(getThresholdLabel(state.filterMode, state.followers, state.minViews));
 
   switch (state.status) {
     case "idle":
@@ -2393,13 +2432,6 @@ function renderState(rawState: OutliersState, syncControls = false): void {
       renderResults(state.outliers, state.scannedCount, state);
       updateReviewPromptVisibility(state);
       setButtonsForDone();
-      if (state.outliers.length === 0) {
-        statusEl.textContent = "";
-        statusEl.className = "status-msg";
-      } else {
-        statusEl.textContent = "";
-        statusEl.className = "status-msg";
-      }
       break;
     case "error":
       if (reviewPromptShownThisSession) reviewPromptClosedThisSession = true;
@@ -2896,6 +2928,7 @@ function scanIsForAnotherProfile(state: OutliersState): boolean {
 
 function syncControlsToView(view: ViewSettings): void {
   syncFilterModeUI(view.filterMode);
+  syncEngagement(view);
   if (view.filterMode === "minViews") syncMinViewsUI(view.minViews);
   selectedSortKey = view.sortKey;
   selectedSortDir = view.sortDir;
@@ -2904,6 +2937,8 @@ function syncControlsToView(view: ViewSettings): void {
 
 function viewMatchesState(view: ViewSettings, state: OutliersState): boolean {
   return view.filterMode === state.filterMode
+    && engagementMinimum(view.minLikes) === engagementMinimum(state.minLikes)
+    && engagementMinimum(view.minComments) === engagementMinimum(state.minComments)
     && view.sortKey === (state.sortKey ?? "views")
     && view.sortDir === (state.sortDir ?? "desc")
     && (view.filterMode !== "minViews" || view.minViews === state.minViews);
@@ -3081,7 +3116,6 @@ reviewPromptDismissBtn.addEventListener("click", function () {
   markDismissed(now);
   reviewPromptClosedThisSession = true;
   reviewPromptShownThisSession = false;
-  clearReviewPromptDelayState();
   hideReviewPrompt();
 });
 
@@ -3090,7 +3124,6 @@ reviewPromptRateBtn.addEventListener("click", function () {
   markReviewClicked(now);
   reviewPromptClosedThisSession = true;
   reviewPromptShownThisSession = false;
-  clearReviewPromptDelayState();
   hideReviewPrompt();
   window.open(REVIEW_URL, "_blank", "noopener,noreferrer");
 });
@@ -3102,8 +3135,7 @@ copyOutliersBtn.addEventListener("click", function () {
     statusEl.className = "status-msg error";
     return;
   }
-  copyTextWithStatus(buildOutliersPlainText(state), "List copied.");
-  offerReviewPrompt("copy");
+  copyTextWithStatus(buildOutliersPlainText(state), "List copied.", "copy");
 });
 
 promptOutliersBtn.addEventListener("click", function () {
@@ -3120,8 +3152,7 @@ promptOutliersBtn.addEventListener("click", function () {
     shownCount: state.outliers.length,
     scannedCount: state.scannedCount,
     report: buildOutliersPlainText(state),
-  }), "Prompt copied. Paste it into ChatGPT, Claude or any AI agent.");
-  offerReviewPrompt("prompt");
+  }), "Prompt copied. Paste it into ChatGPT, Claude or any AI agent.", "prompt");
 });
 
 shareOutliersBtn.addEventListener("click", function () {
@@ -3193,7 +3224,6 @@ runBtn.addEventListener("click", async function () {
   setButtonsDisabled();
   reviewPromptShownThisSession = false;
   reviewPromptClosedThisSession = false;
-  clearReviewPromptDelayState();
   hideReviewPrompt();
   statusEl.textContent = "";
   statusEl.className = "status-msg";
@@ -3355,7 +3385,6 @@ stopBtn.addEventListener("click", async function () {
 
 resetBtn.addEventListener("click", async function () {
   setButtonsDisabled();
-  clearReviewPromptDelayState();
   hideReviewPrompt();
   statusEl.textContent = "Resetting and reloading page…";
   statusEl.className = "status-msg";
@@ -3416,6 +3445,13 @@ for (let i = 0; i < filterModeBtns.length; i++) {
 // Before a scan, keep the stats in step with the controls. During and after one, the page
 // refilters what it collected and answers with a new state.
 function onViewChanged(): void {
+  const view = currentView();
+  engagementSummary.textContent = filterLabel("Engagement filters", view);
+  try {
+    localStorage.setItem(VIEW_KEY, JSON.stringify({ ...view, sortKey: selectedSortKey }));
+  } catch {
+    // The current view still works if storage is full.
+  }
   if (cachedTabId != null) bumpViewActivity(cachedTabId, bindGeneration);
   const status = currentRenderedState?.status;
   if (status === "done" || status === "scanning") {
@@ -3556,6 +3592,22 @@ async function pushViewToPage(push: PendingViewPush): Promise<void> {
   }
 }
 
+for (const input of [minLikesInput, minCommentsInput]) {
+  input.addEventListener("input", function () {
+    if (input.validity.valid && (!input.value || Number.isSafeInteger(input.valueAsNumber))) onViewChanged();
+  });
+  input.addEventListener("change", function () {
+    const normalized = String(engagementMinimum(input.valueAsNumber) || "");
+    if (input.value === normalized) return;
+    input.value = normalized;
+    onViewChanged();
+  });
+}
+clearEngagement.addEventListener("click", function () {
+  syncEngagement({});
+  onViewChanged();
+});
+
 minViewsSlider.addEventListener("input", function () {
   const minViews = sliderPositionToMinViews(getRangeValue(minViewsSlider));
   syncMinViewsUI(minViews);
@@ -3585,14 +3637,8 @@ async function init(): Promise<void> {
   closeShareModal();
   switchPanelView("outliers");
   syncScanLimitUI(loadScanLimit());
-  // Every open starts on 5× Outliers, Views, highest first, and a scan still on the page is
-  // refiltered to match (see openingViewPending). Picks made while the panel is open stick.
-  forgetSavedView();
-  syncFilterModeUI(DEFAULT_VIEW.filterMode);
   syncMinViewsUI(loadMinViews());
-  selectedSortKey = DEFAULT_VIEW.sortKey;
-  selectedSortDir = DEFAULT_VIEW.sortDir;
-  syncSortUI();
+  syncControlsToView(loadView());
   setFilterControlsDisabled(false);
   await refreshTikTokAccess();
   if (__OUTLIERS_WATCH__) {
@@ -3610,7 +3656,6 @@ async function init(): Promise<void> {
   reviewPromptState = await loadReviewPromptState();
   reviewPromptShownThisSession = false;
   reviewPromptClosedThisSession = false;
-  clearReviewPromptDelayState();
   hideReviewPrompt();
   await loadSavedReels();
 
@@ -3622,14 +3667,6 @@ async function init(): Promise<void> {
     readSavedReels(change.newValue);
     renderSavedChange();
   });
-
-  // A success from an earlier session earns the ask on this open, once the panel has settled.
-  if (reviewPromptState.firstSuccessfulScanAt) {
-    reviewPromptDelayTimer = window.setTimeout(function () {
-      reviewPromptDelayTimer = null;
-      offerReviewPrompt("panel open");
-    }, REVIEW_PROMPT_OPEN_DELAY_MS);
-  }
 
   const onAccessChanged = function (): void {
     const wasOn = hasTikTokAccess;
