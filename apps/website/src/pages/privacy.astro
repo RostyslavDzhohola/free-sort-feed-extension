@@ -1,7 +1,7 @@
 ---
 // The privacy policy for the Outliers extension and this website. It's the policy URL on the
 // Chrome Web Store listing, so it covers every version a user or reviewer can have: 1.0.8, 1.1.x
-// (TikTok, more counts, sorting) and 1.2.x (kept scans). That's why it doesn't follow RELEASE_1_1.
+// (TikTok, more counts, sorting), 1.2.x (kept scans) and 1.3.x (optional Instagram stats). That's why it doesn't follow RELEASE_1_1.
 // Every statement must match the extension: storage keys in apps/extension/src/sidepanel.ts
 // (`git show v1.0.8:src/sidepanel.ts` for 1.0.8), permissions in its manifest.json, and the
 // "Privacy practices" answers in apps/extension/store/. Bump site.privacyEffectiveDate on any change.
@@ -12,44 +12,46 @@ import { site } from "../config/site";
 
 <Doc
   title="Privacy policy — Outliers"
-  description="What the Outliers Chrome extension reads, what it keeps on your device, and what it never does. No uploads, no tracking, no account. Plus what this website measures."
+  description="What the Outliers Chrome extension reads, what it keeps on your device, and what it never does. No Outliers account or tracking. Plus what this website measures."
   kicker="Privacy policy"
 >
   <Fragment slot="heading">Privacy, in <em>plain words.</em></Fragment>
   <Fragment slot="lede">
     <p>Outliers is a Chrome extension that finds the videos that did best on a profile. It runs in the Instagram tab you're on, or, from version 1.1, a TikTok tab once you turn TikTok on. There's no Outliers server and no account. This page explains what it reads, what it keeps, and what it never does.</p>
-    <p class="doc-meta">Effective {site.privacyEffectiveDate}. Covers the Outliers Chrome extension (versions 1.0.8, 1.1.1 and 1.2.0, and later versions until this page says otherwise) and this website.</p>
+    <p class="doc-meta">Effective {site.privacyEffectiveDate}. Covers the Outliers Chrome extension (versions 1.0.8 through 1.3.0 and later versions until this page says otherwise) and this website.</p>
   </Fragment>
 
   <DocSection numeral="I." title="What Outliers reads" id="reads">
-    <p>Only the profile tab in front of you, and only while you're using the Outliers side panel. It reads the public details the page has already loaded for you. Chrome calls this "website content".</p>
+    <p>For a profile scan, Outliers reads the creator handle and video details the page loads in the tab where you use the side panel. Chrome calls this "website content".</p>
     <ul class="doc-list">
       <li><b>On Instagram:</b> the profile's follower count, and each Reel's link, cover image and view count. Version 1.1 also reads like and comment counts (likes only where the creator shows them), and the post date and length when the page has them.</li>
       <li><b>On TikTok (version 1.1, only if you turn it on):</b> the follower count, and each video's link, cover image, views, likes, comments, shares, saves, post date and length.</li>
       <li>When you press <b>Run</b>, it scrolls the profile's grid so the site loads more videos, then ranks them in the side panel and on the page. Outliers uses this only to compare each video with the profile's followers and to sort and filter the list.</li>
-      <li>It doesn't read your messages, your feed, your other tabs or your browsing history, and it never sees your password.</li>
+      <li>From version 1.3, <b>Stats on Instagram videos</b> is off by default. If you turn it on in the side panel, Outliers automatically checks visible videos in your Instagram feed and Reels, even with the panel closed. It uses post identifiers, creator handles, views and follower counts to show how each video compares with its creator's audience. Turn the switch off to stop these checks.</li>
+      <li>Outliers doesn't read your messages, passwords or Chrome browsing history.</li>
     </ul>
-    <p>All of this is processed in your browser. Outliers' parts (the side panel, its background worker and the reader in your tab) pass it to each other through Chrome's internal extension messaging. None of it leaves your device.</p>
-    <p>The only network requests Outliers makes itself are for cover images. To show them in the side panel and on a Story card, it loads them from Instagram's or TikTok's own image servers, the same images the page already shows you. Like any image on the web, that request tells the image server which image is wanted and comes from your IP address. It carries none of your scan results, Library or settings.</p>
+    <p>With optional video stats enabled, Outliers can ask Instagram for missing counts over HTTPS using your existing Instagram session. It sends a video ID to check views or a creator handle to read follower counts from the profile page’s metadata. It keeps the video lookup results in tab memory only. Instagram can associate these lookups with your account and IP address. Outliers never sends Instagram your saved Library or scan report.</p>
+    <p>Outliers also requests cover images. To show them in the side panel and on a Story card, it loads them from Instagram's or TikTok's own image servers, the same images the page already shows you. Like any image on the web, that request tells the image server which image is wanted and comes from your IP address. It carries none of your scan results, Library or settings.</p>
   </DocSection>
 
   <DocSection numeral="II." title="What it keeps, and where" id="keeps">
-    <p>Everything Outliers keeps stays in this Chrome profile, on this device. None of it is synced to other devices or sent to anyone.</p>
+    <p>Outliers stores its data in your Chrome profile on this device. It has no sync service.</p>
     <ul class="doc-list">
       <li><b>Your Library.</b> For each video you save: its link, cover image link, view count and multiple (views ÷ followers), the profile it came from, and when you saved it. Version 1.1 also keeps its other counts and whether it's from Instagram or TikTok. Kept in Chrome's local extension storage until you clear it.</li>
-      <li><b>Your settings.</b> Scan limit and Min Views, kept in the extension's own local storage until you change them or remove Outliers. Versions before 1.2 also keep the filter mode, and 1.1 keeps Sort; version 1.2 always opens on 5× Outliers sorted by Views, and deletes those two saved settings.</li>
+      <li><b>Your settings.</b> Scan limit and Min Views, kept in the extension's own local storage until you change them or remove Outliers. Versions before 1.2 also keep the filter mode, and 1.1 keeps Sort; version 1.2 always opens on 5× Outliers sorted by Views, and deletes those two saved settings. From 1.3 the panel remembers Show, the sort field and direction, and your minimum views, likes and comments.</li>
+      <li><b>Instagram video stats (from 1.3).</b> For this feature, Chrome's local extension storage keeps only your on/off choice and the time when requests may resume after a failure. The current tab keeps video IDs, creator handles and lookup results in memory. It can reuse follower counts for up to 24 hours. If a follower count is unavailable, it remembers that result for up to one hour. Video view lookups, including missing results, can stay in memory for the life of the page. Reloading the page, closing the tab or turning stats off clears these lookups.</li>
       <li><b>Review reminders.</b> A few dates and counts, so Outliers doesn't ask you to rate it too often. Kept in Chrome's local extension storage.</li>
-      <li><b>Your scans.</b> Results stay in that tab's memory until you press Reset or close the tab (before version 1.2, also until you reload it). From version 1.2, each finished scan is also kept in Chrome's session extension storage, which Chrome holds in memory and doesn't write to disk, so the scan comes back when you return to that profile or reload the tab. It keeps up to 12, dropping the oldest first. A scan is deleted when you press Reset on its profile or close its tab, and all of them are deleted when Chrome quits.</li>
-      <li><b>Exports</b> happen only when you ask. A CSV or a Story card image goes to your downloads, and Copy puts text on your clipboard.</li>
+      <li><b>Your scans.</b> Results stay in that tab's memory until you press Reset or close the tab (before version 1.2, also until you reload it). From version 1.2, each finished scan is also kept in Chrome's session extension storage, which Chrome holds in memory and doesn't write to disk, so the scan comes back when you return to that profile or reload the tab. From 1.3, a scan also records why it stopped. Both scans and Library entries can flag views, likes and comments estimated from rounded numbers. Outliers keeps up to 12 finished scans, dropping the oldest first. A scan is deleted when you press Reset on its profile or close its tab, and all of them are deleted when Chrome quits.</li>
+      <li><b>Exports</b> happen only when you ask. A CSV (including the names of estimated counts from version 1.3) or a Story card image goes to your downloads, and Copy puts text on your clipboard. From 1.3, Prompt copies a research prompt with the profile, metrics and video links. Outliers never contacts an AI service. You decide where to paste the text.</li>
     </ul>
   </DocSection>
 
   <DocSection numeral="III." title="What it never does" id="never">
     <ul class="doc-list">
-      <li>It never uploads your research. There's no Outliers server, and nothing it reads or keeps is sent to the developer or anyone else.</li>
-      <li>No analytics, tracking, ads or cookies.</li>
+      <li>It never sends your research to the developer. Scans and comparisons run in your browser. There is no Outliers server.</li>
+      <li>Outliers sets no cookies and has no analytics, tracking or ads.</li>
       <li>No account or sign-up.</li>
-      <li>It doesn't sell or transfer data to anyone, doesn't use it for anything except finding and sorting videos, and never uses it to judge creditworthiness or for lending.</li>
+      <li>It never sells your data, uses it for purposes unrelated to video research or uses it for credit or lending decisions.</li>
       <li>No remote code. Everything Outliers runs ships inside the extension.</li>
       <li>On Instagram and TikTok it reads, scrolls and opens a video when you click one. It never posts, likes, follows, comments or messages.</li>
     </ul>
@@ -65,15 +67,15 @@ import { site } from "../config/site";
       </div>
       <div>
         <dt><code>scripting</code><small>Permission</small></dt>
-        <dd>When you press <b>Run</b>, lets the panel run its reader in the profile tab you're using: reading the follower count and each video's counts, scrolling the grid, and showing the ranked grid on the page.</dd>
+        <dd>Lets the panel read counts, scroll the grid and show ranked results when you run a profile scan. From 1.3, if you enable Instagram video stats, it also loads a reader on Instagram pages to check visible videos. Switching stats off removes that reader.</dd>
       </div>
       <div>
         <dt><code>storage</code><small>Permission</small></dt>
-        <dd>Keeps your Library, settings and review reminders on this device, and from version 1.2 your finished scans until you close the tab.</dd>
+        <dd>Keeps your Library, settings and review reminders on this device, plus finished scans in memory from version 1.2 and the Instagram stats switch and retry time from version 1.3.</dd>
       </div>
       <div>
         <dt><code>instagram.com</code><small>Site access</small></dt>
-        <dd>Lets Outliers read the Instagram profile you're viewing and show the ranked grid there.</dd>
+        <dd>Lets Outliers read the Instagram profile you're viewing and show the ranked grid there. From version 1.3 it also lets the optional video stats read visible Instagram videos and look up missing view and follower counts on Instagram.</dd>
       </div>
       <div>
         <dt><code>cdninstagram.com</code><small>Site access</small></dt>
@@ -95,7 +97,7 @@ import { site } from "../config/site";
   </DocSection>
 
   <DocSection numeral="VI." title="Instagram and TikTok" id="platforms">
-    <p>Outliers works only on the Instagram and TikTok pages you choose to use it on. Those sites' own data practices are covered by their own privacy policies. Outliers isn't affiliated with Instagram, Meta, TikTok or ByteDance.</p>
+    <p>Profile scans run on Instagram and on TikTok if you allow it. The optional video stats apply across Instagram tabs at www.instagram.com. Those sites' own data practices are covered by their own privacy policies. Outliers isn't affiliated with Instagram, Meta, TikTok or ByteDance.</p>
   </DocSection>
 
   <DocSection numeral="VII." title="This website" id="website">

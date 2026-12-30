@@ -3,7 +3,7 @@ import { site } from "../../config/site";
 import "./privacy-ledger.css";
 
 const ledger = [
-  { label: "Uploads", value: "None" },
+  { label: "Uploads to Outliers", value: "None" },
   { label: "Analytics & tracking", value: "None" },
   { label: "Account or sign-up", value: "Not needed" },
   { label: "Saved Reels & settings", value: "Stay in this browser, on this device" },
@@ -17,7 +17,7 @@ const ledger = [
     <div>
       <p class="smallcaps">Privacy</p>
       <h2 id="privacy-title">Private by design.</h2>
-      <p class="privacy-lede">Outliers runs inside your {site.release11 ? "browser tab" : "Instagram tab"}. There's no Outliers server, so your research has nowhere to go but your own browser.</p>
+      <p class="privacy-lede">Outliers runs inside your {site.release11 ? "browser tab" : "Instagram tab"}. Your scans and Library stay on this device. The privacy policy explains requests to the platforms, including cover images and optional view and follower lookups.</p>
       <p class="privacy-site">This website is different: it counts visits and button clicks with cookieless analytics. The extension sends it nothing.</p>
       <p class="privacy-more"><a class="link-arrow" href="/privacy/">Read the full privacy policy <span aria-hidden="true">→</span></a></p>
     </div>

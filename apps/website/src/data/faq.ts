@@ -93,7 +93,7 @@ export const homeFaq: QA[] = [
   {
     question: "Does Outliers collect my data?",
     answer:
-      `<p>The extension doesn't. It has no server, no account and no analytics, so your research never leaves your browser. This website does count visits and button clicks, with cookieless DataFast analytics. The <a href="/privacy/">privacy policy</a> has the details.</p>`,
+      `<p>The extension keeps scans and saved videos on your device. It sends no research to the developer. It loads cover images from the platforms and, with optional Instagram video stats enabled in version 1.3, can ask Instagram for views by video ID and follower counts by creator handle. This website does count visits and button clicks, with cookieless DataFast analytics. The <a href="/privacy/">privacy policy</a> has the details.</p>`,
   },
   ...tiktok,
   runGreyedOut,
@@ -120,13 +120,13 @@ ${
   <li>If the panel says it couldn't read the follower count yet, scroll to the top of the profile so the count in the header is showing, or switch Show to Min Views or All.</li>
   <li>Still grey? Refresh the tab.</li>
 </ol>
-<p>Outliers can only read what Instagram or TikTok shows you in that tab. If either asks you to log in before it shows the profile, log in first.</p>`
+<p>A profile scan reads what Instagram or TikTok loads in that tab. If either asks you to log in before it shows the profile, log in first.</p>`
         : `<ol>
   <li>Open the profile's Reels tab: <code>instagram.com/username/reels/</code>. The panel follows the tab you're on and keeps checking while the page loads.</li>
   <li>If the panel says it couldn't read the follower count yet, scroll to the top of the profile so the count in the header is showing.</li>
   <li>Still grey? Refresh the Instagram tab.</li>
 </ol>
-<p>Outliers can only read what Instagram shows you in that tab. If Instagram asks you to log in before it shows the profile, log in first.</p>`
+<p>A profile scan reads what Instagram loads in that tab. If Instagram asks you to log in before it shows the profile, log in first.</p>`
     }`,
   },
   {
