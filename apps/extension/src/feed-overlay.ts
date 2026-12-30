@@ -6,7 +6,7 @@ import { START_FEED_BRIDGE, STOP_FEED_BRIDGE, requestFeedMedia, type FeedMedia }
 import { FollowerCache, feedVerdict, feedViewsLabel, mediaCode } from "./shared/feed-stats";
 import { LOOKUP_GAP_MS, LOOKUP_BACKOFF_MS, MAX_BACKOFF_MS, mediaDetails, profileMetadata, retryDelay, type ProfileCount } from "./shared/feed-lookups";
 import { FEED_BACKOFF_KEY, FEED_OVERLAY_KEY } from "./shared/storage-keys";
-import { statsPlacement, videoIdentity, visibleVideo } from "./shared/feed-video";
+import { MAX_CARD_HEIGHT, statsPlacement, videoIdentity, visibleVideo } from "./shared/feed-video";
 import { formatCount, formatMultiple, OUTLIER_MULTIPLIER } from "./shared/videos";
 
 declare global {
@@ -30,10 +30,13 @@ const CSS = `
   font-variant-numeric: tabular-nums; color: #101010; background: #fff;
   border: 1px solid #dedede; white-space: nowrap; overflow: hidden;
 }
-.row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.narrow { padding: 10px; }
+.narrow .row { gap: 2px 4px; }
+.narrow .result { flex-direction: column; align-items: flex-start; gap: 4px; }
 .label { color: #474747; }
 .value { font-weight: 650; }
-.result { border-top: 1px solid #e5e5e5; padding-top: 9px; margin-top: 3px; flex-wrap: wrap; }
+.result { border-top: 1px solid #e5e5e5; padding-top: 9px; margin-top: 3px; }
 .multiple { font-size: 18px; line-height: 22px; font-weight: 700; letter-spacing: -0.03em; }
 .status { font-size: 12px; }
 .outlier { padding: 2px 7px; background: #111; color: #fff; font-size: 11px; line-height: 16px; font-weight: 700; border-radius: 6px; letter-spacing: 0.035em; }
@@ -67,6 +70,8 @@ function init(): void {
   let backoffUntil = 0;
   let frame: number | null = null;
   let retryTimer: number | null = null;
+  let railLinks: Element[] | null = null;
+  let railLinkCount = 0;
 
   function ensureLayer(): { host: HTMLElement; layer: HTMLElement } {
     if (layer && host?.isConnected) return { host, layer };
@@ -83,6 +88,7 @@ function init(): void {
   }
 
   function clearAll(): void {
+    railLinks = null;
     badges.forEach(function (b) {
       b.remove();
     });
@@ -216,6 +222,7 @@ function init(): void {
 
   function position(badge: HTMLElement, layout: ReturnType<typeof statsPlacement>): void {
     badge.classList.toggle("compact", layout.compact);
+    badge.classList.toggle("narrow", !layout.compact && layout.width < 166);
     badge.style.transform = `translate(${Math.round(layout.left)}px, ${Math.round(layout.top)}px)`;
     badge.style.width = layout.compact ? "max-content" : layout.width + "px";
     badge.style.maxWidth = layout.width + "px";
@@ -233,8 +240,19 @@ function init(): void {
 
   function sweep(): void {
     if (!enabled) return;
+    railLinks = null;
     followerCache.prune(Date.now());
     render(true);
+  }
+
+  // The Home suggestions column has padding. Measure its links, including the footer,
+  // independently of post width. Reuse the selection across scroll frames.
+  function measureRail(): DOMRect[] {
+    if (!railLinks || railLinkCount !== document.links.length) {
+      railLinkCount = document.links.length;
+      railLinks = Array.from(document.querySelectorAll("a[href]:not(article a)"));
+    }
+    return railLinks.map(link => link.getBoundingClientRect());
   }
 
   function render(refresh: boolean): void {
@@ -250,12 +268,14 @@ function init(): void {
     visible.sort((a, b) => b.bounds.area - a.bounds.area);
     const placed = [];
     const codes = new Set<string>();
+    let rail: DOMRect[] | undefined;
     for (const { video, bounds } of visible) {
       const hit = videoIdentity(video, urlCode, visible[0]!.video);
       if (!hit) continue;
-      const layout = statsPlacement(bounds, hit.inArticle, viewportWidth);
+      if (hit.inArticle) rail ??= measureRail();
+      const layout = statsPlacement(bounds, hit.inArticle, viewportWidth, rail);
       // Don't spend a lookup on a post whose stats have already scrolled away.
-      if (layout.clipTop >= 144 || layout.height <= 0) continue;
+      if (layout.clipTop >= MAX_CARD_HEIGHT || layout.height <= 0) continue;
       placed.push({ video, code: hit.code, layout });
       codes.add(hit.code);
     }

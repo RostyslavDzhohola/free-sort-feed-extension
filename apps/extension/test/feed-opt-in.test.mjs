@@ -300,6 +300,24 @@ test("stats stay beside their post and scroll past the top of the screen", async
   assert.equal(compact.top, -180 + 58);
 });
 
+test("Home stats leave room for suggestions and footer links without narrowing Reels", async () => {
+  const { statsPlacement } = await importFeedVideo();
+  const bounds = { left: 406, width: 468, videoTop: 165, top: 165, bottom: 750 };
+  const avatar = { left: 1039, top: 139, bottom: 183, width: 44, height: 44 };
+  const footer = { left: 1035, top: 270, bottom: 288, width: 34, height: 18 };
+  const card = statsPlacement(bounds, true, 1662, [avatar, footer]);
+  assert.equal(card.left, 890);
+  assert.equal(card.width, 133);
+  assert.equal(card.compact, false);
+  assert.equal(card.left + card.width, footer.left - 12);
+  const moved = statsPlacement({ ...bounds, videoTop: 75, top: 75 }, true, 1662, [{ ...avatar, top: 49, bottom: 93 }]);
+  assert.equal(moved.top, 75);
+  assert.equal(moved.left + moved.width, avatar.left - 12);
+  assert.equal(statsPlacement(bounds, true, 1662, [{ ...avatar, left: 990 }]).compact, true);
+  assert.equal(statsPlacement(bounds, true, 1662, [{ ...avatar, top: 500, bottom: 544 }]).width, 184);
+  assert.equal(statsPlacement(bounds, false, 1662, [avatar, footer]).width, 184);
+});
+
 test("a cropped portrait follows its media frame inside a scrolling feed", async () => {
   const { visibleVideo, statsPlacement } = await importFeedVideo({
     window: { innerWidth: 1400, innerHeight: 800 }, document: {},

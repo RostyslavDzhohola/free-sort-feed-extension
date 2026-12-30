@@ -57,11 +57,22 @@ export function visibleVideo(video: HTMLVideoElement) {
 
 type VideoBounds = NonNullable<ReturnType<typeof visibleVideo>>;
 
+// Allow for wrapped values and verdicts in a narrow gutter.
+export const MAX_CARD_HEIGHT = 180;
+
 /** The card scrolls off with its post. Leave room for the Reels action rail. */
-export function statsPlacement(bounds: VideoBounds, inArticle: boolean, viewportWidth: number) {
-  const cardWidth = 184;
-  const side = bounds.left + bounds.width + (inArticle ? 16 : 76);
-  const compact = side + cardWidth + 8 > viewportWidth;
+export function statsPlacement(bounds: VideoBounds, inArticle: boolean, viewportWidth: number, rail: DOMRect[] = []) {
+  const right = bounds.left + bounds.width;
+  const side = right + (inArticle ? 16 : 76);
+  let limit = viewportWidth - 8;
+  if (inArticle) {
+    for (const link of rail) {
+      if (!link.width || !link.height || link.left < right || link.bottom <= bounds.videoTop || link.top >= bounds.videoTop + MAX_CARD_HEIGHT) continue;
+      limit = Math.min(limit, link.left - 12);
+    }
+  }
+  const cardWidth = Math.min(184, Math.floor(limit - side));
+  const compact = cardWidth < 128;
   const left = compact ? bounds.left + 10 : side;
   const top = bounds.videoTop + (compact ? (inArticle ? 58 : 14) : 0);
   const width = compact ? bounds.width - 20 : cardWidth;
