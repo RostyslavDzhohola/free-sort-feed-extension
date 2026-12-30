@@ -43,6 +43,7 @@ export function setupBugReport(emailLink: HTMLAnchorElement, openMailto: (url: s
   const note = document.getElementById("bug-note")!;
   const status = document.getElementById("bug-status")!;
   const address = emailLink.pathname;
+  let reportGeneration = 0;
   let screenshot: ImageBitmap | null = null;
   let attachManually = false;
   let drag: Mark | null = null;
@@ -108,6 +109,9 @@ export function setupBugReport(emailLink: HTMLAnchorElement, openMailto: (url: s
   remove.addEventListener("click", () => setScreenshot(null));
   button("close").addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => {
+    // Escape can close the dialog while a clipboard write or mail request is pending.
+    reportGeneration++;
+    form.inert = false;
     setScreenshot(null);
     form.reset();
     submit.disabled = true;
@@ -163,6 +167,8 @@ export function setupBugReport(emailLink: HTMLAnchorElement, openMailto: (url: s
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (submit.disabled || !description.value.trim()) return;
+    const generation = reportGeneration;
+    const isCurrent = () => dialog.open && generation === reportGeneration;
     submit.disabled = true;
     form.inert = true;
     try {
@@ -170,6 +176,7 @@ export function setupBugReport(emailLink: HTMLAnchorElement, openMailto: (url: s
         try {
           await navigator.clipboard.write([new ClipboardItem({ "image/png": png(canvas) })]);
         } catch {
+          if (!isCurrent()) return;
           attachManually = true;
           note.textContent = "Use Save PNG, then attach the file to your draft to " + address + " before sending.";
           submit.textContent = "Open email draft";
@@ -177,16 +184,18 @@ export function setupBugReport(emailLink: HTMLAnchorElement, openMailto: (url: s
           return;
         }
       }
-      if (!dialog.open) return;
+      if (!isCurrent()) return;
       status.textContent = screenshot && !attachManually
         ? "Screenshot copied. Paste it in the draft and press Send."
         : "Press Send in your mail app to finish.";
       await openMailto(bugReportUrl(address, description.value, chrome.runtime.getManifest().version));
     } catch {
-      status.textContent = "Couldn’t open a draft. Email " + address + " manually.";
+      if (isCurrent()) status.textContent = "Couldn’t open a draft. Email " + address + " manually.";
     } finally {
-      form.inert = false;
-      submit.disabled = !description.value.trim();
+      if (isCurrent()) {
+        form.inert = false;
+        submit.disabled = !description.value.trim();
+      }
     }
   });
 }
