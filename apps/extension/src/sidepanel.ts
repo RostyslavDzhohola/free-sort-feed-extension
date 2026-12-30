@@ -1428,9 +1428,15 @@ function describeView(state: OutliersState): string {
     + (state.sortDir === "asc" ? " ↑" : " ↓");
 }
 
+// A panel opened on a video permalink has no profile in the URL, but the scan keeps its owner.
+function reportHandle(state: OutliersState): string | null {
+  return lastKnownProfileRef?.handle ?? state.profileHandle ?? null;
+}
+
 function buildOutliersPlainText(state: OutliersState, limit: number | null = null): string {
   const outliers = limit == null ? state.outliers : state.outliers.slice(0, Math.max(0, limit));
-  const label = profileLabel(lastKnownProfileRef);
+  const handle = reportHandle(state);
+  const label = handle ? "@" + handle : "profile";
   const lines: string[] = [];
   lines.push("Outliers report for " + label + " on " + platformName(state.platform) + " (" + describeView(state) + ")");
   lines.push("");
@@ -3109,7 +3115,7 @@ promptOutliersBtn.addEventListener("click", function () {
   }
   copyTextWithStatus(buildAgentPrompt({
     platform: state.platform,
-    handle: lastKnownProfileRef ? lastKnownProfileRef.handle : null,
+    handle: reportHandle(state),
     followers: state.followers,
     shownCount: state.outliers.length,
     scannedCount: state.scannedCount,

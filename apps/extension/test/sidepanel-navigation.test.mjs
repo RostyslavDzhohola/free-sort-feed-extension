@@ -12,7 +12,7 @@ const bundle = await build({
     resolveDir: "src",
     contents: source.replace(/^init\(\);$/m, `
       cachedTabId = 1;
-      lastKnownProfileRef = getProfileRef("https://www.instagram.com/first/reels/");
+      lastKnownProfileRef = getProfileRef(initialUrl);
       lastKnownProfile = profileKey(lastKnownProfileRef);
       currentRenderedState = initialScan;
       globalThis.navigate = url => handleNavigation({ tabId: 1, url }, bindGeneration);
@@ -24,10 +24,10 @@ const bundle = await build({
   define: { __OUTLIERS_WATCH__: "false" },
 });
 
-test("switching profiles invalidates results before page cleanup and rejects late updates", async () => {
+function startPanel(initialUrl) {
   const cleanup = Promise.withResolvers();
   const elements = new Map();
-  const createElement = () => ({ style: {}, addEventListener() {}, appendChild() {} });
+  const createElement = () => ({ style: {}, addEventListener(type, fn) { this[type] = fn; }, appendChild() {} });
   const getElementById = id => {
     if (!elements.has(id)) elements.set(id, createElement());
     return elements.get(id);
@@ -35,7 +35,10 @@ test("switching profiles invalidates results before page cleanup and rejects lat
   let onMessage;
   const panel = {
     URL,
-    initialScan: { status: "done", platform: "instagram", profileHandle: "first", outliers: [{ views: 100 }] },
+    initialUrl,
+    initialScan: { status: "done", platform: "instagram", profileHandle: "first", scannedCount: 1,
+      outliers: [{ views: 100, url: "https://www.instagram.com/reel/ABC/" }] },
+    navigator: { clipboard: { async writeText(text) { panel.copied = text; } } },
     document: { getElementById, createElement, createTextNode() {}, querySelectorAll: () => [], addEventListener() {} },
     chrome: {
       runtime: { onMessage: { addListener(fn) { onMessage = fn; } } },
@@ -43,6 +46,21 @@ test("switching profiles invalidates results before page cleanup and rejects lat
     },
   };
   runInNewContext(bundle.outputFiles[0].text, panel);
+  return { panel, getElementById, onMessage, cleanup };
+}
+
+test("reopening on a Reel uses the retained scan's handle in Copy and Prompt", () => {
+  const { panel, getElementById } = startPanel("https://www.instagram.com/reel/ABC/");
+  getElementById("copy-outliers-btn").click();
+  const report = panel.copied;
+  assert.match(report, /^Outliers report for @first on Instagram/);
+  getElementById("prompt-outliers-btn").click();
+  assert.match(panel.copied, /Profile: @first on Instagram/);
+  assert.ok(panel.copied.endsWith("## Videos\n" + report));
+});
+
+test("switching profiles invalidates results before page cleanup and rejects late updates", async () => {
+  const { panel, getElementById, onMessage, cleanup } = startPanel("https://www.instagram.com/first/reels/");
   await panel.navigate("https://www.instagram.com/reel/ABC/");
   await panel.navigate("https://www.instagram.com/first/");
   assert.equal(panel.shareable(), panel.initialScan);
