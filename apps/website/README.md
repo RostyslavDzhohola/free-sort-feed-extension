@@ -37,6 +37,7 @@ The settings live in [`site.config.mjs`](./site.config.mjs):
 | `SITE_INDEXABLE` | `true` (launched) | Set `SITE_INDEXABLE=false` for a build that must stay out of search: every page then ships `<meta name="robots" content="noindex, nofollow">`. The 404 page is always noindex. |
 | `DATAFAST` | on | The DataFast website id and domain. `DATAFAST=false` builds without the script. |
 | `RELEASE_1_1` | `true` (1.1.1 live since 2026-11-03) | Turns on everything for Outliers 1.1: the features list (sort by any metric, Show: All, re-sort without rescanning, TikTok), the FAQ and support wording, and the promo video. The privacy page doesn't follow it: it's the store listing's policy, so it already covers 1.0.8 and 1.1. With `RELEASE_1_1=false`, the build shows the 1.0.8 copy with a "Coming soon" line, and `public/promo/` is removed from `dist/`. |
+| `RELEASE_1_3` | `false` (until 1.3 is live) | Turns on the Prompt button: the "Hand it to your AI agent" block under Features, a line in the hero, and a **Prompt** button next to Copy in the demo panel, which copies the same AI agent prompt the extension does (`buildAgentPrompt` in `packages/core`). Set it to `true` in `site.config.mjs` once 1.3 is live in the store; `RELEASE_1_3=true pnpm build:web` builds it for a preview. |
 | `PROMO_VIDEO` | `/promo/outliers-1.1-promo.mp4` | The 1.1 promo video and poster in `public/promo/` (36 s, 1080p, about 10 MB, re-encoded for the web with `+faststart`). It shows at the top of Features when `RELEASE_1_1` is on. |
 | `SHOW_PENDING_DEMO_PROFILES` | `false` | Includes demo profiles whose permission is `"pending"` in a build. Use it only for a local preview. `astro dev` always shows them. |
 
@@ -60,7 +61,9 @@ Custom goals (created in DataFast on their first event):
 - `install_click`: any **Add to Chrome** button (`StoreButton.astro`), with `location` = `nav` or `hero`.
 - `demo_run`: **Run** in the demo (`lib/analytics.ts` → `demo-client.ts`), with `profile` and `mode`.
 
-The privacy page (§VI) describes what DataFast records. Keep it in step if the setup changes. The extension itself still collects nothing.
+**Bot traffic** (the dashboard's Bot traffic card): [`middleware.ts`](./middleware.ts) is a Vercel Routing Middleware that runs [`@datafast/ai-crawl`](https://datafa.st/docs/bot-traffic-tracking) on each request, because AI assistants, search engines and training crawlers fetch the static HTML without running the browser script. The package ignores people and static files locally, and reports a known crawler's request (page URL, user agent, IP) to DataFast in the background with `waitUntil`, so pages never wait on it. It reports only on the production domain. The middleware reads `DATAFAST` when it runs, so turning bot tracking off takes `DATAFAST=false` in the Vercel project's environment variables, not only on a local build. The matcher keeps `/_astro/`, `/demo/`, `/promo/` and `/licenses/` out of the middleware; `robots.txt` and the sitemaps still go through it.
+
+The privacy page (§VII) describes what DataFast records. Keep it in step if the setup changes. The extension itself still collects nothing.
 
 ## Deploy (Vercel)
 
@@ -77,6 +80,7 @@ The project isn't connected to Git yet, so pushes don't deploy on their own.
 
 ```
 site.config.mjs              SITE_URL, launch switch, DataFast, 1.1 flag, pending-profile switch
+middleware.ts                Vercel Routing Middleware: DataFast bot traffic tracking
 vercel.json                  Vercel build settings (project root: apps/website)
 astro.config.mjs             static output, sitemap, dev server port 4321, pending-profile pruning
 integrations/                prune-pending-demo.mjs (drops pending profiles' thumbnails from dist/),

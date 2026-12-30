@@ -2,6 +2,7 @@ import { startHotReload } from "./hot-reload";
 import { FEED_OVERLAY_KEY, SAVED_REELS_KEY, keepScan, scanSnapshotKey } from "./shared/storage-keys";
 import { CLOSE_PANEL_MESSAGE, panelPortName } from "./shared/panel-port";
 import { buildOutliersCsv, buildSavedCsv } from "./shared/export-csv";
+import { buildAgentPrompt } from "./shared/agent-prompt";
 import { buildEmptyStateCopy } from "./shared/empty-state-copy";
 import { readProfileInfo, type ProfileInfo } from "./shared/read-profile";
 import {
@@ -72,6 +73,7 @@ const resultsMeta = document.getElementById("results-meta") as HTMLSpanElement;
 const resultsList = document.getElementById("results-list") as HTMLDivElement;
 const exportBtn = document.getElementById("export-btn") as HTMLButtonElement;
 const copyOutliersBtn = document.getElementById("copy-outliers-btn") as HTMLButtonElement;
+const promptOutliersBtn = document.getElementById("prompt-outliers-btn") as HTMLButtonElement;
 const shareOutliersBtn = document.getElementById("share-outliers-btn") as HTMLButtonElement;
 const savedList = document.getElementById("saved-list") as HTMLDivElement;
 const savedClearBtn = document.getElementById("saved-clear-btn") as HTMLButtonElement;
@@ -1398,6 +1400,7 @@ function getShareableState(): OutliersState | null {
 
 function setShareButtonsEnabled(enabled: boolean): void {
   copyOutliersBtn.disabled = !enabled;
+  promptOutliersBtn.disabled = !enabled;
   shareOutliersBtn.disabled = !enabled;
 }
 
@@ -1426,9 +1429,15 @@ function describeView(state: OutliersState): string {
     + (state.sortDir === "asc" ? " ↑" : " ↓");
 }
 
+// A panel opened on a video permalink has no profile in the URL, but the scan keeps its owner.
+function reportHandle(state: OutliersState): string | null {
+  return lastKnownProfileRef?.handle ?? state.profileHandle ?? null;
+}
+
 function buildOutliersPlainText(state: OutliersState, limit: number | null = null): string {
   const outliers = limit == null ? state.outliers : state.outliers.slice(0, Math.max(0, limit));
-  const label = profileLabel(lastKnownProfileRef);
+  const handle = reportHandle(state);
+  const label = handle ? "@" + handle : "profile";
   const lines: string[] = [];
   lines.push("Outliers report for " + label + " on " + platformName(state.platform) + " (" + describeView(state) + ")");
   lines.push("");
@@ -2329,6 +2338,8 @@ function setButtonsDisabled(): void {
 // syncControls: adopt the page's view settings (on rehydrate). Live updates leave the controls
 // alone, so a reply to an earlier slider position can't pull the slider back mid-drag.
 function renderState(rawState: OutliersState, syncControls = false): void {
+  // A queued scanner update or startup reply can arrive after the tab changed profiles.
+  if (scanIsForAnotherProfile(rawState)) return;
   const state = normalizeState(rawState);
   currentRenderedState = state;
   if (state.followers && state.followers > 0) latestFollowers = state.followers;
@@ -2465,15 +2476,15 @@ async function rehydrateOnce(tabId: number, generation: number, epoch: number): 
     adoptProfileFromUrl(url);
     const rawState = payload?.state ?? null;
     if (rawState && (rawState.status === "scanning" || rawState.status === "done")) {
-      if (scanIsForAnotherProfile(rawState, url)) {
+      if (scanIsForAnotherProfile(rawState)) {
         // The tab moved to another profile while the panel was closed, so nothing retired
         // this scan. Clear it like a navigation does; the page reloads and the poll re-reads it.
+        clearRenderedScan();
         await retireScanInPage(tabId, {
           documentId: stateResult?.[0]?.documentId,
           staleHandle: rawState.profileHandle ?? "",
         });
         if (isStale()) return;
-        clearRenderedScan();
         profileReady = false;
         latestFollowers = null;
         latestProfileInfo = null;
@@ -2728,11 +2739,11 @@ async function handleNavigation(details: { tabId: number; url: string }, generat
   keptScanAvailable = false;
   cancelViewPush();
 
-  await retireScanInPage(details.tabId);
-  if (!isStillBound(details.tabId, generation)) return;
-
+  // The tools read the current profile and the rendered scan together. Invalidate
+  // the old scan synchronously, before waiting for the page to save and retire it.
   hideProgress();
   hideResults();
+  closeShareModal();
   currentRenderedState = null;
   latestFollowers = null;
   latestProfileInfo = null;
@@ -2742,7 +2753,8 @@ async function handleNavigation(details: { tabId: number; url: string }, generat
   statusEl.textContent = "";
   statusEl.className = "status-msg";
   showLoading();
-  // The navigation poll rehydrates on its next tick, once the new profile has rendered.
+  // The navigation poll rehydrates the tab once cleanup finishes.
+  await retireScanInPage(details.tabId);
 }
 
 // ── Kept scans ───────────────────────────────────────────────────────────
@@ -2875,10 +2887,9 @@ async function retireScanInPage(
   }
 }
 
-// True when the URL shows a profile other than the one the scan belongs to. A video viewer
-// (no profile in the URL) keeps its profile's scan.
-function scanIsForAnotherProfile(state: OutliersState, url: string | null): boolean {
-  const shown = url ? getProfileRef(url) : null;
+// Opening the video viewer keeps the underlying profile. Legacy scans may lack a handle.
+function scanIsForAnotherProfile(state: OutliersState): boolean {
+  const shown = lastKnownProfileRef;
   if (!shown || !state.profileHandle) return false;
   if (state.platform && state.platform !== shown.platform) return true;
   return state.profileHandle.toLowerCase() !== shown.handle;
@@ -3094,6 +3105,24 @@ copyOutliersBtn.addEventListener("click", function () {
   }
   copyTextWithStatus(buildOutliersPlainText(state), "List copied.");
   offerReviewPrompt("copy");
+});
+
+promptOutliersBtn.addEventListener("click", function () {
+  const state = getShareableState();
+  if (!state) {
+    statusEl.textContent = "No outliers available for a prompt yet.";
+    statusEl.className = "status-msg error";
+    return;
+  }
+  copyTextWithStatus(buildAgentPrompt({
+    platform: state.platform,
+    handle: reportHandle(state),
+    followers: state.followers,
+    shownCount: state.outliers.length,
+    scannedCount: state.scannedCount,
+    report: buildOutliersPlainText(state),
+  }), "Prompt copied. Paste it into ChatGPT, Claude or any AI agent.");
+  offerReviewPrompt("prompt");
 });
 
 shareOutliersBtn.addEventListener("click", function () {

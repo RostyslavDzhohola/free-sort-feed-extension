@@ -3,6 +3,7 @@
 // state only: components/demo/demo-client.ts drives it through the hooks listed in ./types.ts.
 import { MIN_VIEWS_SLIDER_MAX, SCAN_SLIDER_MAX } from "@outliers/core";
 import icon128 from "../../assets/icon-128.png";
+import { site } from "../../config/site";
 import Pin from "./Pin.astro";
 import { PANEL_ZONES, type PanelInitialState } from "./types";
 import "./demo-panel.css";
@@ -124,6 +125,7 @@ const modes = [
       <span class="sp-zone sp-zone-inline" data-zone="5">
         <button class="sp-tool" type="button" data-panel-csv aria-label="Download CSV">CSV</button>
         <button class="sp-tool" type="button" data-panel-copy aria-label="Copy the list as text">Copy</button>
+        {site.release13 && <button class="sp-tool" type="button" data-panel-prompt aria-label="Copy a prompt for your AI agent">Prompt</button>}
         <Pin n={5} label={PANEL_ZONES[5]} />
       </span>
     </div>
