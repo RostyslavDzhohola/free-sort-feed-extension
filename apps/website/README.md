@@ -60,7 +60,9 @@ Custom goals (created in DataFast on their first event):
 - `install_click`: any **Add to Chrome** button (`StoreButton.astro`), with `location` = `nav` or `hero`.
 - `demo_run`: **Run** in the demo (`lib/analytics.ts` → `demo-client.ts`), with `profile` and `mode`.
 
-The privacy page (§VI) describes what DataFast records. Keep it in step if the setup changes. The extension itself still collects nothing.
+**Bot traffic** (the dashboard's Bot traffic card): [`middleware.ts`](./middleware.ts) is a Vercel Routing Middleware that runs [`@datafast/ai-crawl`](https://datafa.st/docs/bot-traffic-tracking) on each request, because AI assistants, search engines and training crawlers fetch the static HTML without running the browser script. The package ignores people and static files locally, and reports a known crawler's request (page URL, user agent, IP) to DataFast in the background with `waitUntil`, so pages never wait on it. It reports only on the production domain. The middleware reads `DATAFAST` when it runs, so turning bot tracking off takes `DATAFAST=false` in the Vercel project's environment variables, not only on a local build. The matcher keeps `/_astro/`, `/demo/`, `/promo/` and `/licenses/` out of the middleware; `robots.txt` and the sitemaps still go through it.
+
+The privacy page (§VII) describes what DataFast records. Keep it in step if the setup changes. The extension itself still collects nothing.
 
 ## Deploy (Vercel)
 
@@ -77,6 +79,7 @@ The project isn't connected to Git yet, so pushes don't deploy on their own.
 
 ```
 site.config.mjs              SITE_URL, launch switch, DataFast, 1.1 flag, pending-profile switch
+middleware.ts                Vercel Routing Middleware: DataFast bot traffic tracking
 vercel.json                  Vercel build settings (project root: apps/website)
 astro.config.mjs             static output, sitemap, dev server port 4321, pending-profile pruning
 integrations/                prune-pending-demo.mjs (drops pending profiles' thumbnails from dist/),
