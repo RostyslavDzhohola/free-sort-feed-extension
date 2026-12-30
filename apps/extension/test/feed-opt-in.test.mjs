@@ -10,6 +10,8 @@ const key = "outliers_feed_overlay";
 // Exercise the bundled content script, including its initial asynchronous preference read.
 function start(preference, storage = {}, missingViews = false) {
   let change;
+  let nextTimerId = 2;
+  const timeouts = new Map();
   const state = { bridges: 0, reads: 0, requests: [], now: Date.now(), interval: null };
   const document = new EventTarget();
   const video = {
@@ -34,8 +36,12 @@ function start(preference, storage = {}, missingViews = false) {
       addEventListener() {}, removeEventListener() {},
       setInterval(fn) { state.interval = fn; return 1; },
       clearInterval() { state.interval = null; },
-      setTimeout() { return 2; },
-      clearTimeout() {},
+      setTimeout(fn) {
+        const id = nextTimerId++;
+        timeouts.set(id, fn);
+        return id;
+      },
+      clearTimeout(id) { timeouts.delete(id); },
     },
     requestAnimationFrame: () => 1, cancelAnimationFrame() {},
     fetch(url, options) {
@@ -54,6 +60,12 @@ function start(preference, storage = {}, missingViews = false) {
       },
     } },
   });
+  state.runPendingTimeouts = async () => {
+    for (const [id, fn] of [...timeouts]) {
+      if (timeouts.delete(id)) fn();
+    }
+    await setImmediate();
+  };
   state.backoff = value => change({ outliers_feed_backoff: { newValue: value } }, "local");
   state.set = value => change({ [key]: { newValue: value } }, "local");
   return state;
@@ -153,6 +165,8 @@ test("creator lookups stay in tab memory and are discarded on switch-off", async
   feed.requests[0].resolve({ ok: false, status: 404 });
   await setImmediate();
   feed.now += 3000;
+  await feed.runPendingTimeouts();
+  assert.equal(feed.requests[0].signal.aborted, false);
   feed.interval();
   assert.equal(feed.requests.length, 1);
   assert.deepEqual(saved, {});
@@ -160,6 +174,9 @@ test("creator lookups stay in tab memory and are discarded on switch-off", async
   feed.set(true);
   await setImmediate();
   assert.equal(feed.requests.length, 2);
+  feed.requests[1].resolve({ ok: false, status: 404 });
+  await setImmediate();
+  await feed.runPendingTimeouts();
   assert.deepEqual(saved, {});
 });
 
