@@ -19,19 +19,19 @@ test("mediaCode reads post, reel and viewer paths, not audio pages", async () =>
 
 test("a missing view count is only called hidden with an explicit flag", async () => {
   const { feedViewsLabel } = await load();
-  assert.equal(feedViewsLabel(null, false), "Views unavailable");
-  assert.equal(feedViewsLabel(null, true), "Views hidden");
-  assert.equal(feedViewsLabel(0, false), "0 views");
-  assert.equal(feedViewsLabel(12500, false), "12.5K views");
+  assert.equal(feedViewsLabel(null, false), "Unavailable");
+  assert.equal(feedViewsLabel(null, true), "Hidden");
+  assert.equal(feedViewsLabel(0, false), "0");
+  assert.equal(feedViewsLabel(12500, false), "12.5K");
 });
 
 test("feedVerdict flags 5× and more as an outlier", async () => {
   const { feedVerdict } = await load();
-  assert.deepEqual(feedVerdict(50_000, 10_000), { multiple: 5, isOutlier: true });
-  assert.deepEqual(feedVerdict(49_999, 10_000), { multiple: 4.9999, isOutlier: false });
-  assert.deepEqual(feedVerdict(null, 10_000), { multiple: null, isOutlier: false });
-  assert.deepEqual(feedVerdict(1_000, null), { multiple: null, isOutlier: false });
-  assert.deepEqual(feedVerdict(1_000, 0), { multiple: null, isOutlier: false });
+  assert.deepEqual(feedVerdict(50_000, 10_000), { multiple: 5, isOutlier: true, isBelow: false });
+  assert.deepEqual(feedVerdict(49_999, 10_000), { multiple: 4.9999, isOutlier: false, isBelow: true });
+  assert.deepEqual(feedVerdict(null, 10_000), { multiple: null, isOutlier: false, isBelow: false });
+  assert.deepEqual(feedVerdict(1_000, null), { multiple: null, isOutlier: false, isBelow: false });
+  assert.deepEqual(feedVerdict(1_000, 0), { multiple: null, isOutlier: false, isBelow: false });
 });
 
 test("the tab reuses matching counts for a day and misses for an hour, then prunes both", async () => {
@@ -81,14 +81,16 @@ test("profile metadata must identify the creator and an unambiguous follower cou
 
 test("rounded follower counts cannot earn a definitive tag near the boundary", async () => {
   const { feedVerdict } = await load();
-  assert.deepEqual(feedVerdict(6000000, 1200000, 100000), { multiple: 5, isOutlier: false });
+  assert.deepEqual(feedVerdict(6000000, 1200000, 100000), { multiple: 5, isOutlier: false, isBelow: false });
+  assert.equal(feedVerdict(5499999, 1200000, 100000).isBelow, true);
+  assert.equal(feedVerdict(5500000, 1200000, 100000).isBelow, false);
   assert.equal(feedVerdict(6500000, 1200000, 100000).isOutlier, true);
   assert.equal(feedVerdict(6000000, 1200000).isOutlier, true);
 });
 
 test("media fallback checks video identity and skips hidden counts", async () => {
-  const { mediaViews, retryDelay, LOOKUP_BACKOFF_MS } = await loadModule("src/shared/feed-lookups.ts");
-  const read = data => mediaViews({ items: [{ code: "abc", pk: "123", play_count: 456, ...data }] }, "abc", "123");
+  const { mediaDetails, retryDelay, LOOKUP_BACKOFF_MS } = await loadModule("src/shared/feed-lookups.ts");
+  const read = data => mediaDetails({ items: [{ code: "abc", pk: "123", play_count: 456, ...data }] }, "abc", "123", "creator")?.views ?? null;
   assert.equal(read({}), 456);
   assert.equal(read({ play_count: null, ig_play_count: 789 }), 789);
   assert.equal(read({ code: "xyz" }), null);

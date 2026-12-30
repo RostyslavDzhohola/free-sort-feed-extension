@@ -3,7 +3,7 @@
 // home feed doesn't display. It never makes a request of its own.
 import { STOP_FEED_BRIDGE, FEED_REQUEST_EVENT, FEED_RESPONSE_EVENT, type FeedMediaMap } from "./shared/feed-protocol";
 import { viewCount } from "./shared/feed-lookups";
-import { findRelayStore, linkedRecord, toCount, type RelayStore } from "./shared/relay";
+import { findRelayStore, linkedRecord, toCount, type RelaySource, type RelayStore } from "./shared/relay";
 
 declare global {
   interface Window {
@@ -12,44 +12,47 @@ declare global {
 }
 
 let relayStore: RelayStore | null = null;
-// Shortcode → record id, rebuilt when the store gains or loses records.
-let index = new Map<string, string>();
-let indexedCount = -1;
-let lastForcedRebuild = 0;
-const FORCED_REBUILD_GAP_MS = 5000;
+// Cache only the record IDs we needed. Always read the live record, even on a hit.
+const index = new Map<string, string>();
+const misses = new Map<string, number>();
 
-function refreshIndex(store: RelayStore): void {
-  const source = store.getSource();
-  const ids = source.getRecordIDs();
-  if (ids.length === indexedCount) return;
-  const next = new Map<string, string>();
-  for (let i = 0; i < ids.length; i++) {
-    const record = source.get(ids[i]!);
-    if (record && record.__typename === "XDTMediaDict" && typeof record.code === "string") next.set(record.code, ids[i]!);
+function findRecords(source: RelaySource, codes: string[]) {
+  const records = new Map<string, Record<string, unknown>>();
+  const missing = new Set<string>();
+  const now = Date.now();
+  for (const code of codes) {
+    const id = index.get(code);
+    const record = id ? source.get(id) : null;
+    if (record?.code === code && record.__typename === "XDTMediaDict") records.set(code, record);
+    else if ((misses.get(code) ?? 0) <= now) missing.add(code);
   }
-  index = next;
-  indexedCount = ids.length;
+  if (!missing.size) return records;
+
+  // Newly loaded posts usually sit at the end. An ad without a record must never
+  // put a different post on cooldown, even when Instagram replaces records in place.
+  const ids = source.getRecordIDs();
+  for (let i = ids.length - 1; i >= 0 && missing.size; i--) {
+    const id = ids[i]!;
+    const record = source.get(id);
+    if (record?.__typename !== "XDTMediaDict" || typeof record.code !== "string" || !missing.delete(record.code)) continue;
+    if (index.size >= 500) index.delete(index.keys().next().value!);
+    index.set(record.code, id);
+    misses.delete(record.code);
+    records.set(record.code, record);
+  }
+  for (const code of missing) {
+    if (misses.size >= 50) misses.delete(misses.keys().next().value!);
+    misses.set(code, now + 1000);
+  }
+  return records;
 }
 
 function readFeedMedia(codes: string[]): FeedMediaMap {
   if (!relayStore) relayStore = findRelayStore();
   if (!relayStore) return {};
-  refreshIndex(relayStore);
   const source = relayStore.getSource();
   const out: FeedMediaMap = {};
-  for (let i = 0; i < codes.length; i++) {
-    const code = codes[i]!;
-    let id = index.get(code);
-    if (!id && Date.now() - lastForcedRebuild > FORCED_REBUILD_GAP_MS) {
-      // Loaded since the last count check, with as many records leaving as arriving. Posts
-      // the store never had (ads, say) stay missing, so this runs at most every few seconds.
-      lastForcedRebuild = Date.now();
-      indexedCount = -1;
-      refreshIndex(relayStore);
-      id = index.get(code);
-    }
-    const record = id ? source.get(id) : null;
-    if (!record || record.code !== code) continue;
+  for (const [code, record] of findRecords(source, codes)) {
     const user = linkedRecord(source, record.user) ?? linkedRecord(source, record.owner);
     const followedBy = user ? linkedRecord(source, user.edge_followed_by) : null;
     out[code] = {
@@ -87,7 +90,8 @@ if (!window.__outliers_feed_bridge) {
     } catch (err) {
       // A store that moved under us is found again on the next request.
       relayStore = null;
-      indexedCount = -1;
+      index.clear();
+      misses.clear();
       console.warn("[outliers] feed bridge could not read the page:", err);
     }
     document.dispatchEvent(new CustomEvent(FEED_RESPONSE_EVENT, { detail: JSON.stringify(result) }));
