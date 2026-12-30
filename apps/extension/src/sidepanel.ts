@@ -1,3 +1,4 @@
+import { setupBugReport } from "./bug-report";
 import { startHotReload } from "./hot-reload";
 import { FEED_OVERLAY_KEY, SAVED_REELS_KEY, keepScan, scanSnapshotKey } from "./shared/storage-keys";
 import { CLOSE_PANEL_MESSAGE, panelPortName } from "./shared/panel-port";
@@ -1496,11 +1497,7 @@ function copyTextWithStatus(text: string, successMessage: string, reviewReason?:
 // A mail app takes the URL and Chrome closes that tab; a webmail handler (Gmail) loads there.
 // Never reuse the active tab: with a webmail handler that would replace the user's page.
 async function openMailto(url: string): Promise<void> {
-  try {
-    await chrome.tabs.create({ url, active: true });
-  } catch {
-    // Nothing else to try.
-  }
+  await chrome.tabs.create({ url, active: true });
 }
 
 function openShareModal(): void {
@@ -3179,9 +3176,11 @@ feedConsent.addEventListener("close", function () {
   if (feedConsent.returnValue === "enable") saveFeedPreference(true);
 });
 
+setupBugReport(emailLink, openMailto);
+
 emailLink.addEventListener("click", function (ev) {
   ev.preventDefault();
-  void openMailto(emailLink.href);
+  void openMailto(emailLink.href).catch(() => { /* No mail handler. */ });
 });
 shareModalEl.addEventListener("click", function (ev) {
   if (ev.target === shareModalEl) closeShareModal();
