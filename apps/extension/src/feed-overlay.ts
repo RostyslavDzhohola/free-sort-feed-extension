@@ -1,12 +1,12 @@
-// Opt-in Instagram overlay: a small badge on each video in the feed, the Reels tab and reel
+// Opt-in Instagram overlay: stats alongside each video in the feed, the Reels tab and reel
 // pages with its views, the creator's followers, views ÷ followers, and OUTLIER at 5× or more.
 // Views come from the page's own data (feed-bridge.ts). Followers come from the page when it has
 // them. Missing counts use bounded media and profile lookups while the video is visible.
 import { START_FEED_BRIDGE, STOP_FEED_BRIDGE, requestFeedMedia, type FeedMedia } from "./shared/feed-protocol";
 import { FollowerCache, feedVerdict, feedViewsLabel, mediaCode } from "./shared/feed-stats";
-import { LOOKUP_GAP_MS, LOOKUP_BACKOFF_MS, MAX_BACKOFF_MS, mediaViews, profileMetadata, retryDelay, type ProfileCount } from "./shared/feed-lookups";
+import { LOOKUP_GAP_MS, LOOKUP_BACKOFF_MS, MAX_BACKOFF_MS, mediaDetails, profileMetadata, retryDelay, type ProfileCount } from "./shared/feed-lookups";
 import { FEED_BACKOFF_KEY, FEED_OVERLAY_KEY } from "./shared/storage-keys";
-import { videoIdentity, visibleVideo } from "./shared/feed-video";
+import { statsPlacement, videoIdentity, visibleVideo } from "./shared/feed-video";
 import { formatCount, formatMultiple, OUTLIER_MULTIPLIER } from "./shared/videos";
 
 declare global {
@@ -22,18 +22,30 @@ const IG_APP_ID = "936619743392459";
 
 const CSS = `
 :host { all: initial; }
-.layer { position: fixed; inset: 0; pointer-events: none; z-index: 2147483000; }
+.layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 2147483000; }
 .badge {
-  position: fixed; display: flex; align-items: center; gap: 6px; max-width: 320px;
-  padding: 5px 9px; border-radius: 999px; white-space: nowrap;
-  font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  color: #fff; background: rgba(12, 12, 14, 0.78); box-shadow: 0 1px 6px rgba(0,0,0,0.35);
-  backdrop-filter: blur(6px);
+  position: absolute; left: 0; top: 0; display: flex; flex-direction: column; gap: 6px;
+  box-sizing: border-box; width: max-content; padding: 12px 14px; border-radius: 12px;
+  font: 500 13px/18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-variant-numeric: tabular-nums; color: #101010; background: #fff;
+  border: 1px solid #dedede; white-space: nowrap; overflow: hidden;
 }
-.badge .dim { color: rgba(255,255,255,0.62); font-weight: 500; }
-.badge .sep { color: rgba(255,255,255,0.35); }
-.badge .tag { padding: 2px 6px; border-radius: 999px; font-size: 10.5px; letter-spacing: 0.04em; background: #12b76a; color: #fff; }
-.badge.outlier { box-shadow: 0 0 0 1.5px #12b76a, 0 1px 6px rgba(0,0,0,0.35); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.label { color: #474747; }
+.value { font-weight: 650; }
+.result { border-top: 1px solid #e5e5e5; padding-top: 9px; margin-top: 3px; flex-wrap: wrap; }
+.multiple { font-size: 18px; line-height: 22px; font-weight: 700; letter-spacing: -0.03em; }
+.status { font-size: 12px; }
+.outlier { padding: 2px 7px; background: #111; color: #fff; font-size: 11px; line-height: 16px; font-weight: 700; border-radius: 6px; letter-spacing: 0.035em; }
+.compact {
+  flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 5px 9px;
+  border-radius: 8px; background: #111; color: #fff; border-color: #555; font-size: 12px;
+}
+.compact .row { gap: 4px; }
+.compact .label { order: 1; text-transform: lowercase; color: #fff; }
+.compact .result { border: 0; padding: 0; margin: 0; }
+.compact .multiple { font-size: 13px; line-height: 18px; }
+.compact .outlier { color: #111; background: #fff; }
 `;
 
 function init(): void {
@@ -46,7 +58,7 @@ function init(): void {
   let host: HTMLElement | null = null;
   let layer: HTMLElement | null = null;
   const badges = new Map<HTMLVideoElement, HTMLElement>();
-  const media = new Map<string, FeedMedia>();
+  const media = new Map<string, FeedMedia | undefined>();
   // Keep video IDs and their results only in this tab. A null result also prevents repeated misses.
   const checkedViews = new Map<string, number | "hidden" | null>();
   const followerCache = new FollowerCache();
@@ -54,8 +66,7 @@ function init(): void {
   let nextLookupAt = 0;
   let backoffUntil = 0;
   let frame: number | null = null;
-  // The video each badge belongs to, and that video's post.
-  const placed: Array<{ video: HTMLVideoElement; code: string; inArticle: boolean }> = [];
+  let retryTimer: number | null = null;
 
   function ensureLayer(): { host: HTMLElement; layer: HTMLElement } {
     if (layer && host?.isConnected) return { host, layer };
@@ -76,7 +87,6 @@ function init(): void {
       b.remove();
     });
     badges.clear();
-    placed.length = 0;
     host?.remove();
     host = null;
     layer = null;
@@ -103,11 +113,20 @@ function init(): void {
 
   // One in-flight request and one cooldown for both routes. No queue of scrolled-past posts.
   async function lookupMissing(code: string, m: FeedMedia): Promise<void> {
-    if (!enabled || document.hidden || lookup || Date.now() < Math.max(nextLookupAt, backoffUntil)) return;
+    if (!enabled || document.hidden || lookup || Date.now() < backoffUntil) return;
     const pk = m.pk && /^\d+$/.test(m.pk) ? m.pk : null;
     const needsViews = m.views == null && !m.viewsHidden && pk && !checkedViews.has(code);
     const handle = m.username?.toLowerCase();
     if (!needsViews && (!handle || followersFor(m) !== undefined || handle === "." || handle === "..")) return;
+    const remaining = nextLookupAt - Date.now();
+    if (remaining > 0) {
+      // Recheck what is on screen as soon as the cooldown ends, never queue an old request.
+      if (retryTimer == null) retryTimer = window.setTimeout(function () {
+        retryTimer = null;
+        sweep();
+      }, remaining);
+      return;
+    }
     const controller = new AbortController();
     lookup = controller;
     const { signal } = controller;
@@ -127,10 +146,13 @@ function init(): void {
         return;
       }
       if (needsViews && pk) {
-        const views = res.ok ? mediaViews(await res.json(), code, pk) : null;
+        const details = res.ok ? mediaDetails(await res.json(), code, pk, handle) : null;
         if (signal.aborted) return;
         if (checkedViews.size >= 500) checkedViews.delete(checkedViews.keys().next().value!);
-        checkedViews.set(code, views);
+        checkedViews.set(code, details?.views ?? null);
+        if (handle && details?.followers != null) {
+          followerCache.remember(handle, { followers: details.followers }, Date.now());
+        }
       } else if (handle) {
         const result = await profileMetadata(res, handle);
         if (signal.aborted) return;
@@ -157,6 +179,12 @@ function init(): void {
     return s;
   }
 
+  function stat(label: string, value: string): HTMLSpanElement {
+    const row = span("row", "");
+    row.append(span("label", label), span("value", value));
+    return row;
+  }
+
   function fillBadge(badge: HTMLElement, code: string, m: FeedMedia): void {
     const profile = followersFor(m);
     const checked = checkedViews.get(code);
@@ -164,59 +192,99 @@ function init(): void {
     const views = hidden ? null : m.views ?? checked ?? null;
     const followers = profile?.followers;
     const verdict = feedVerdict(views, followers ?? null, profile?.roundingUnit);
-    const approx = profile?.roundingUnit ? "≈" : "";
     const waiting = Date.now() >= backoffUntil;
     const pendingViews = views == null && !m.viewsHidden && m.pk && !checkedViews.has(code) && waiting;
-    const parts: HTMLElement[] = [span("", pendingViews ? "… views" : feedViewsLabel(views, hidden))];
-    parts.push(span("sep", "·"));
-    if (!profile && waiting) parts.push(span("dim", "… followers"));
-    else if (followers == null) parts.push(span("dim", "Followers unavailable"));
-    else parts.push(span("dim", approx + formatCount(followers) + " followers"));
-    if (verdict.multiple != null) {
-      parts.push(span("sep", "·"));
-      const label = formatMultiple(verdict.multiple);
-      const roundedUp = !approx && !verdict.isOutlier && label === formatMultiple(OUTLIER_MULTIPLIER);
-      parts.push(span("", roundedUp ? "<" + OUTLIER_MULTIPLIER + "×" : approx + label));
+    const followerText = followers != null ? formatCount(followers) : !profile && waiting ? "…" : "Unavailable";
+    const viewText = pendingViews ? "…" : feedViewsLabel(views, hidden);
+    const label = verdict.multiple == null ? "" : formatMultiple(verdict.multiple);
+    const roundedUp = verdict.isBelow && label === formatMultiple(OUTLIER_MULTIPLIER);
+    const multiple = roundedUp ? "<" + OUTLIER_MULTIPLIER + "×" : label;
+    const status = verdict.isOutlier ? "OUTLIER" : verdict.isBelow ? "Not an outlier" : "";
+    // Scroll frames usually change only the position. Keep the same text nodes.
+    const content = [followerText, viewText, multiple, status].join("|");
+    if (badge.dataset.content === content) return;
+    badge.dataset.content = content;
+    const parts = [stat("Followers", followerText), stat("Views", viewText)];
+    if (multiple) {
+      const result = span("row result", "");
+      result.append(span("multiple", multiple));
+      if (status) result.append(span(verdict.isOutlier ? "outlier" : "status", status));
+      parts.push(result);
     }
-    if (verdict.isOutlier) parts.push(span("tag", "OUTLIER"));
     badge.replaceChildren(...parts);
-    badge.classList.toggle("outlier", verdict.isOutlier);
   }
 
-  function position(badge: HTMLElement, video: HTMLVideoElement, inArticle: boolean): void {
-    const bounds = visibleVideo(video);
-    if (!bounds) {
-      badge.style.display = "none";
-      return;
-    }
-    const top = Math.max(bounds.top + 10, bounds.videoTop + (inArticle ? 58 : 14));
-    const left = bounds.left + 10;
-    badge.style.display = top + 30 <= bounds.bottom ? "flex" : "none";
-    badge.style.transform = "translate(" + Math.round(left) + "px," + Math.round(top) + "px)";
-    badge.style.left = "0";
-    badge.style.top = "0";
-    badge.style.maxWidth = Math.max(120, bounds.width - 20) + "px";
+  function position(badge: HTMLElement, layout: ReturnType<typeof statsPlacement>): void {
+    badge.classList.toggle("compact", layout.compact);
+    badge.style.transform = `translate(${Math.round(layout.left)}px, ${Math.round(layout.top)}px)`;
+    badge.style.width = layout.compact ? "max-content" : layout.width + "px";
+    badge.style.maxWidth = layout.width + "px";
+    badge.style.clipPath = `inset(${layout.clipTop}px 0 max(0px, 100% - ${layout.height}px) 0)`;
   }
 
-  function paint(): void {
-    frame = null;
+  // Discover new posts on the next frame. The slower sweep catches late Instagram data,
+  // replaced videos and URL changes without scanning the Relay store on every scroll event.
+  function schedulePaint(): void {
+    if (frame == null) frame = requestAnimationFrame(function () {
+      frame = null;
+      render(false);
+    });
+  }
+
+  function sweep(): void {
     if (!enabled) return;
-    const root = ensureLayer().layer;
+    followerCache.prune(Date.now());
+    render(true);
+  }
+
+  function render(refresh: boolean): void {
+    if (!enabled || document.hidden) return;
+    const urlCode = mediaCode(window.location.pathname);
+    const viewportWidth = document.documentElement.clientWidth;
+    const visible = [];
+    for (const video of document.getElementsByTagName("video")) {
+      const bounds = visibleVideo(video);
+      if (bounds) visible.push({ video, bounds });
+    }
+    // Give the most visible post first use of a free lookup slot.
+    visible.sort((a, b) => b.bounds.area - a.bounds.area);
+    const placed = [];
+    const codes = new Set<string>();
+    for (const { video, bounds } of visible) {
+      const hit = videoIdentity(video, urlCode, visible[0]!.video);
+      if (!hit) continue;
+      const layout = statsPlacement(bounds, hit.inArticle, viewportWidth);
+      // Don't spend a lookup on a post whose stats have already scrolled away.
+      if (layout.clipTop >= 144 || layout.height <= 0) continue;
+      placed.push({ video, code: hit.code, layout });
+      codes.add(hit.code);
+    }
+    for (const code of media.keys()) {
+      if (!codes.has(code)) media.delete(code);
+    }
+    const needed = Array.from(codes).filter(code => refresh || !media.has(code));
+    if (!codes.size && !badges.size) return;
+    const root = ensureLayer();
+    if (needed.length) {
+      const fresh = requestFeedMedia(root.host, needed);
+      for (const code of needed) media.set(code, fresh[code] ?? media.get(code));
+    }
     const keep = new Set<HTMLVideoElement>();
-    for (const p of placed) {
-      const m = media.get(p.code);
-      if (!m || !p.video.isConnected) continue;
-      if (!p.inArticle && videoIdentity(p.video, mediaCode(window.location.pathname), p.video)?.code !== p.code) continue;
-      let badge = badges.get(p.video);
+    for (const { video, code, layout } of placed) {
+      const m = media.get(code);
+      if (!m || (!m.isVideo && m.views == null)) continue;
+      void lookupMissing(code, m);
+      if (!video.isConnected) continue;
+      let badge = badges.get(video);
       if (!badge) {
         badge = document.createElement("div");
         badge.className = "badge";
-        root.appendChild(badge);
-        badges.set(p.video, badge);
+        root.layer.appendChild(badge);
+        badges.set(video, badge);
       }
-      fillBadge(badge, p.code, m);
-      position(badge, p.video, p.inArticle);
-      keep.add(p.video);
+      fillBadge(badge, code, m);
+      position(badge, layout);
+      keep.add(video);
     }
     badges.forEach(function (badge, video) {
       if (!keep.has(video)) {
@@ -224,57 +292,6 @@ function init(): void {
         badges.delete(video);
       }
     });
-  }
-
-  function schedulePaint(): void {
-    if (frame == null) frame = requestAnimationFrame(paint);
-  }
-
-  // ── Finding videos ──────────────────────────────────────────────────────
-  function sweep(): void {
-    if (!enabled) return;
-    followerCache.prune(Date.now());
-    if (document.hidden) return;
-    const urlCode = mediaCode(window.location.pathname);
-    const videos = Array.from(document.querySelectorAll("video"));
-    const bounds = videos.map(visibleVideo);
-    let largest: HTMLVideoElement | null = null;
-    let largestArea = 0;
-    videos.forEach(function (v, i) {
-      const area = bounds[i]?.area ?? 0;
-      if (area > largestArea) {
-        largestArea = area;
-        largest = v;
-      }
-    });
-    placed.length = 0;
-    const visible = new Set<string>();
-    videos.forEach(function (video, i) {
-      if (!bounds[i]) return;
-      const hit = videoIdentity(video, urlCode, largest);
-      if (!hit) return;
-      placed.push({ video, code: hit.code, inArticle: hit.inArticle });
-      visible.add(hit.code);
-    });
-    for (const code of media.keys()) {
-      if (!visible.has(code)) media.delete(code);
-    }
-    if (visible.size > 0) {
-      const codes = Array.from(visible);
-      const fresh = requestFeedMedia(ensureLayer().host, codes);
-      for (const code of codes) {
-        const m = fresh[code];
-        if (!m) continue;
-        media.set(code, m);
-        if (m.isVideo || m.views != null) void lookupMissing(code, m);
-      }
-    }
-    // Photos have no views to compare; leave them alone.
-    for (let i = placed.length - 1; i >= 0; i--) {
-      const m = media.get(placed[i]!.code);
-      if (!m || (!m.isVideo && m.views == null)) placed.splice(i, 1);
-    }
-    schedulePaint();
   }
 
   // ── Wiring ──────────────────────────────────────────────────────────────
@@ -288,7 +305,10 @@ function init(): void {
       lookup = null;
       if (sweepTimer != null) window.clearInterval(sweepTimer);
       if (frame != null) cancelAnimationFrame(frame);
-      sweepTimer = frame = null;
+      if (retryTimer != null) window.clearTimeout(retryTimer);
+      sweepTimer = retryTimer = frame = null;
+      document.removeEventListener("playing", schedulePaint, true);
+      document.removeEventListener("visibilitychange", schedulePaint);
       window.removeEventListener("scroll", schedulePaint, true);
       window.removeEventListener("resize", schedulePaint);
       media.clear();
@@ -308,6 +328,8 @@ function init(): void {
       // Turning off while injection was pending must also remove the late listener.
       if (!enabled) document.dispatchEvent(new CustomEvent(STOP_FEED_BRIDGE));
       if (session !== generation || !enabled || ready !== true) return;
+      document.addEventListener("playing", schedulePaint, true);
+      document.addEventListener("visibilitychange", schedulePaint);
       window.addEventListener("scroll", schedulePaint, { passive: true, capture: true });
       window.addEventListener("resize", schedulePaint, { passive: true });
       sweepTimer = window.setInterval(sweep, SWEEP_MS);

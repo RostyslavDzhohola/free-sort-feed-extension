@@ -12,22 +12,28 @@ export function mediaCode(path: string): string | null {
 
 /** Absence in this page's response is not evidence that the creator hid the count. */
 export function feedViewsLabel(views: number | null, hidden: boolean): string {
-  if (views != null) return formatCount(views) + " views";
-  return hidden ? "Views hidden" : "Views unavailable";
+  if (views != null) return formatCount(views);
+  return hidden ? "Hidden" : "Unavailable";
 }
 
 export interface FeedVerdict {
   /** Views ÷ followers, or null when either is unknown. */
   multiple: number | null;
   isOutlier: boolean;
+  /** False when a rounded follower count could fall on either side of 5×. */
+  isBelow: boolean;
 }
 
 export function feedVerdict(views: number | null, followers: number | null, roundingUnit = 0): FeedVerdict {
   if (views == null || !Number.isFinite(views) || followers == null || !(followers > 0)) {
-    return { multiple: null, isOutlier: false };
+    return { multiple: null, isOutlier: false, isBelow: false };
   }
   const multiple = views / followers;
-  return { multiple, isOutlier: views >= OUTLIER_MULTIPLIER * (followers + roundingUnit) };
+  return {
+    multiple,
+    isOutlier: views >= OUTLIER_MULTIPLIER * (followers + roundingUnit),
+    isBelow: views < OUTLIER_MULTIPLIER * (followers - roundingUnit),
+  };
 }
 
 export const FOLLOWER_TTL_MS = 24 * 60 * 60 * 1000;

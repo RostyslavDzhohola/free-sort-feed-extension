@@ -26,6 +26,8 @@ export function videoIdentity(video: HTMLVideoElement, urlCode: string | null, l
 /** Restrict both requests and badge placement to the visible part of a video. */
 export function visibleVideo(video: HTMLVideoElement) {
   const rect = video.getBoundingClientRect();
+  // Keep the media origin separate from the viewport and scrollport clipping edges.
+  let videoTop = rect.top;
   let top = Math.max(0, rect.top);
   let bottom = Math.min(window.innerHeight, rect.bottom);
   let left = Math.max(0, rect.left);
@@ -37,6 +39,10 @@ export function visibleVideo(video: HTMLVideoElement) {
     if (style.display === "contents" || (style.overflowX === "visible" && style.overflowY === "visible")) continue;
     const bounds = el.getBoundingClientRect();
     if (style.overflowY !== "visible") {
+      if (style.overflowY === "hidden" || style.overflowY === "clip") {
+        // A post can crop a portrait video to a shorter frame.
+        if (bounds.height < rect.height && el.scrollTop === 0) videoTop = Math.max(videoTop, bounds.top);
+      }
       top = Math.max(top, bounds.top);
       bottom = Math.min(bottom, bounds.bottom);
     }
@@ -46,5 +52,18 @@ export function visibleVideo(video: HTMLVideoElement) {
     }
     if (right - left < MIN_VIDEO_WIDTH || bottom - top < 44) return null;
   }
-  return { top, bottom, left, width: right - left, area: (right - left) * (bottom - top), videoTop: rect.top };
+  return { top, bottom, left, width: right - left, area: (right - left) * (bottom - top), videoTop };
+}
+
+type VideoBounds = NonNullable<ReturnType<typeof visibleVideo>>;
+
+/** The card scrolls off with its post. Leave room for the Reels action rail. */
+export function statsPlacement(bounds: VideoBounds, inArticle: boolean, viewportWidth: number) {
+  const cardWidth = 184;
+  const side = bounds.left + bounds.width + (inArticle ? 16 : 76);
+  const compact = side + cardWidth + 8 > viewportWidth;
+  const left = compact ? bounds.left + 10 : side;
+  const top = bounds.videoTop + (compact ? (inArticle ? 58 : 14) : 0);
+  const width = compact ? bounds.width - 20 : cardWidth;
+  return { left, top, width, compact, clipTop: Math.max(0, bounds.top - top), height: bounds.bottom - top };
 }

@@ -14,26 +14,36 @@ function start(preference, storage = {}, missingViews = false) {
   const timeouts = new Map();
   const state = { bridges: 0, reads: 0, requests: [], now: Date.now(), interval: null };
   const document = new EventTarget();
+  const events = new EventTarget();
+  const location = { pathname: "/reels/Example/" };
+  state.scroll = code => {
+    location.pathname = "/reels/" + code + "/";
+    events.dispatchEvent(new Event("scroll"));
+  };
+  state.mediaReads = [];
   const video = {
     getBoundingClientRect: () => ({ left: 0, top: 0, right: 400, bottom: 600, width: 400 }),
     closest: () => null,
     checkVisibility: () => true,
   };
-  document.querySelectorAll = () => { state.reads++; return [video]; };
-  document.documentElement = { appendChild() {} };
+  document.getElementsByTagName = () => { state.reads++; return [video]; };
+  document.documentElement = { clientWidth: 600, appendChild() {} };
   document.createElement = () => ({
     attachShadow: () => ({ append() {} }),
     remove() {},
-    dispatchEvent() {
-      const data = { Example: { isVideo: true, pk: "12345", views: missingViews ? null : 1250, username: "creator", followers: null } };
+    dispatchEvent(event) {
+      const [code] = JSON.parse(event.detail);
+      state.mediaReads.push(code);
+      const username = code === "Example" ? "creator" : code.toLowerCase();
+      const data = { [code]: { isVideo: true, pk: "12345", views: missingViews ? null : 1250, username, followers: null } };
       document.dispatchEvent(new CustomEvent("outliers:feed-response", { detail: JSON.stringify(data) }));
     },
   });
   runInNewContext(bundle.outputFiles[0].text, {
     document, AbortController, CustomEvent, Date: { now: () => state.now, parse: Date.parse },
     window: {
-      location: { pathname: "/reels/Example/" }, innerWidth: 600, innerHeight: 800,
-      addEventListener() {}, removeEventListener() {},
+      location, innerWidth: 600, innerHeight: 800,
+      addEventListener: events.addEventListener.bind(events), removeEventListener(type, fn, capture) { events.removeEventListener(type, fn, { capture }); },
       setInterval(fn) { state.interval = fn; return 1; },
       clearInterval() { state.interval = null; },
       setTimeout(fn) {
@@ -43,7 +53,8 @@ function start(preference, storage = {}, missingViews = false) {
       },
       clearTimeout(id) { timeouts.delete(id); },
     },
-    requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+    requestAnimationFrame(fn) { state.frame = () => { state.frame = null; fn(); }; return 1; },
+    cancelAnimationFrame() { state.frame = null; },
     fetch(url, options) {
       const pending = Promise.withResolvers();
       state.requests.push({ ...pending, signal: options.signal, url });
@@ -112,6 +123,45 @@ test("turning off wins over late startup and backoff reads", async () => {
     assert.equal(state.requests.length, 1);
     state.set(false);
     assert.equal(state.requests[0].signal.aborted, true);
+  }
+});
+
+test("scroll discovers the new Reel on the next frame without rereading unchanged posts", async () => {
+  const feed = start({ [key]: true });
+  await setImmediate();
+  feed.scroll("Skipped");
+  feed.scroll("Second");
+  feed.frame();
+  feed.scroll("Second");
+  feed.frame();
+  assert.deepEqual(feed.mediaReads, ["Example", "Second"]);
+  assert.equal(feed.requests.length, 1);
+  feed.requests[0].resolve({ ok: false, status: 404 });
+  await setImmediate();
+  feed.frame();
+  feed.scroll("Latest");
+  feed.frame();
+  assert.equal(feed.requests.length, 1);
+  feed.now += 1500;
+  await feed.runPendingTimeouts();
+  assert.equal(feed.requests.length, 2);
+  assert.equal(feed.requests[1].url, "/latest/");
+  feed.set(false);
+  feed.scroll("Disabled");
+  assert.equal(feed.frame, null);
+});
+
+test("a matching media response saves a profile round trip only for the right creator", async () => {
+  for (const username of ["Creator", "another"]) {
+    const feed = start({ [key]: true }, {}, true);
+    await setImmediate();
+    const item = { code: "Example", pk: "12345", play_count: 400, user: { username, follower_count: 50 } };
+    feed.requests[0].resolve({ ok: true, json: async () => ({ items: [item] }) });
+    await setImmediate();
+    feed.frame();
+    feed.now += 1500;
+    feed.interval();
+    assert.equal(feed.requests.length, username === "Creator" ? 1 : 2);
   }
 });
 
@@ -228,4 +278,46 @@ test("visibility and clipping filter videos before requests and placement", asyn
   assert.equal(visibleVideo(video).top, 0);
   video.parentElement = { getBoundingClientRect: () => ({ top: 600, bottom: 640 }) };
   assert.equal(visibleVideo(video), null);
+});
+
+test("stats stay beside their post and scroll past the top of the screen", async () => {
+  const { statsPlacement } = await importFeedVideo();
+  const bounds = { left: 380, width: 470, videoTop: 120, top: 120, bottom: 700 };
+  const feed = statsPlacement(bounds, true, 1440);
+  assert.equal(feed.left, 866);
+  assert.equal(feed.top, 120);
+  assert.equal(feed.compact, false);
+  const reel = statsPlacement(bounds, false, 1440);
+  assert.ok(reel.left >= 850 + 70);
+  assert.equal(reel.top, 120);
+  const scrolled = { ...bounds, videoTop: -180, top: 0, bottom: 400 };
+  const past = statsPlacement(scrolled, true, 1440);
+  assert.equal(past.top, -180);
+  assert.equal(past.clipTop, 180);
+  const compact = statsPlacement(scrolled, true, 900);
+  assert.equal(compact.compact, true);
+  assert.ok(compact.left + compact.width <= 850);
+  assert.equal(compact.top, -180 + 58);
+});
+
+test("a cropped portrait follows its media frame inside a scrolling feed", async () => {
+  const { visibleVideo, statsPlacement } = await importFeedVideo({
+    window: { innerWidth: 1400, innerHeight: 800 }, document: {},
+    getComputedStyle: el => ({ overflowX: "visible", overflowY: el.overflow }),
+  });
+  const video = {
+    checkVisibility: () => true,
+    getBoundingClientRect: () => ({ top: -175, bottom: 625, height: 800, left: 200, right: 660 }),
+    parentElement: {
+      overflow: "hidden", scrollTop: 0,
+      getBoundingClientRect: () => ({ top: -75, bottom: 525, height: 600 }),
+      parentElement: {
+        overflow: "auto", scrollTop: 200,
+        getBoundingClientRect: () => ({ top: 20, bottom: 480, height: 460 }),
+      },
+    },
+  };
+  const layout = statsPlacement(visibleVideo(video), true, 1400);
+  assert.equal(layout.top, -75);
+  assert.equal(layout.clipTop, 95);
 });

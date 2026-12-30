@@ -10,10 +10,16 @@ export function viewCount(item: Record<string, unknown>): number | null {
   return toCount(item.play_count) ?? toCount(item.ig_play_count) ?? toCount(item.view_count);
 }
 
-export function mediaViews(json: unknown, code: string, pk: string): number | "hidden" | null {
+/** Reuse a count from the same response only if both the post and creator match. */
+export function mediaDetails(json: unknown, code: string, pk: string, handle?: string) {
   const item = (json as { items?: Record<string, unknown>[] } | null)?.items?.[0];
   if (!item || item.code !== code || String(item.pk) !== pk) return null;
-  return item.like_and_view_counts_disabled === true ? "hidden" : viewCount(item);
+  const user = item.user as Record<string, unknown> | undefined;
+  const match = handle && typeof user?.username === "string" && user.username.toLowerCase() === handle;
+  return {
+    views: item.like_and_view_counts_disabled === true ? "hidden" as const : viewCount(item),
+    followers: match ? toCount(user.follower_count) : null,
+  };
 }
 
 // Parse only a leading count explicitly labeled as followers. Never infer it from a
