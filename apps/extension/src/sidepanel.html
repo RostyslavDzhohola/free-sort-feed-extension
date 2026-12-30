@@ -1476,12 +1476,92 @@
       color: var(--orange-accent-strong);
       font-weight: 700;
     }
+
+    /* Bug report */
+    .header-title, .bug-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .header-title { margin-bottom: 5px; gap: 12px; }
+    .header-title h1 { margin: 0; }
+    #bug-btn, .bug-tools button {
+      flex: none;
+      padding: 5px 8px;
+      font-size: 12px;
+      color: var(--purple-key-strong);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      box-shadow: none;
+    }
+    #bug-btn { display: inline-flex; gap: 5px; align-items: center; }
+    #bug-dialog {
+      margin: auto;
+      width: min(520px, calc(100% - 24px));
+      max-height: calc(100% - 24px);
+      padding: 16px;
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    #bug-dialog::backdrop { background: rgba(49, 22, 88, 0.48); }
+    #bug-dialog.capturing, #bug-dialog.capturing::backdrop { visibility: hidden; }
+    #bug-form { display: grid; gap: 12px; }
+    #bug-title { font-size: 18px; }
+    #bug-form label { display: block; font-weight: 700; }
+    #bug-description {
+      display: block;
+      width: 100%;
+      margin-top: 5px;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid #b991e6;
+      background: var(--surface-soft);
+      color: inherit;
+      font: inherit;
+      font-weight: 400;
+      resize: vertical;
+    }
+    #bug-canvas {
+      display: block;
+      max-width: 100%;
+      max-height: 42vh;
+      margin: 8px auto;
+      outline: 1px solid var(--line);
+      cursor: crosshair;
+      touch-action: none;
+    }
+    .bug-tools { gap: 5px; }
+    .bug-tools button { padding: 5px 7px; border-radius: 8px; }
+    #bug-form [hidden] { display: none; }
+    #bug-hint { display: flex; gap: 7px; align-items: center; font-weight: 700; }
+    #bug-hint::before {
+      content: "";
+      width: 18px;
+      height: 11px;
+      border: 2px solid #ed2648;
+      border-radius: 50%;
+      transform: rotate(-15deg);
+    }
+    #bug-note, #bug-status { font-size: 12px; overflow-wrap: anywhere; }
+    #bug-status:empty { display: none; }
+    #bug-status { background: var(--orange-accent-soft); padding: 9px; border-radius: 8px; }
+    #bug-close { flex: none; color: var(--purple-key-strong); background: var(--surface-soft); }
+    #bug-submit { color: white; background: var(--purple-key); }
+    #bug-btn:focus-visible, #bug-form :focus-visible { outline: 2px solid var(--purple-key); outline-offset: 2px; }
   </style>
 </head>
 <body>
   <div class="header">
     <div class="header-text">
-      <h1>Outliers</h1>
+      <div class="header-title">
+        <h1>Outliers</h1>
+        <button id="bug-btn" type="button" aria-haspopup="dialog" title="Choose a window, tab or screen for one screenshot, or cancel to report without it">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <rect x="6" y="7" width="12" height="14" rx="6"/>
+            <path d="M9 7V6a3 3 0 0 1 6 0v1M9 4 7 2m8 2 2-2M6 10 3 7m15 3 3-3M6 14H2m16 0h4M6 18l-3 3m15-3 3 3M12 14v7"/>
+          </svg>
+          Report a bug
+        </button>
+      </div>
       <div class="header-subrow">
         <div class="subtitle">Find outlier videos on Instagram &amp; TikTok</div>
         <div class="help-wrap">
@@ -1515,6 +1595,33 @@
     </div>
     <img src="icons/icon128.png" alt="Outliers mascot" class="mascot">
   </div>
+
+  <dialog id="bug-dialog" aria-labelledby="bug-title">
+    <form id="bug-form">
+      <h2 id="bug-title">Report a bug</h2>
+      <div>
+        <div id="bug-preview" hidden>
+          <p id="bug-hint">Drag to circle what’s broken</p>
+          <canvas id="bug-canvas" aria-label="Screenshot for your report"></canvas>
+        </div>
+        <div class="bug-row bug-tools">
+          <button type="button" id="bug-undo">Undo</button>
+          <button type="button" id="bug-retake">Retake</button>
+          <button type="button" id="bug-remove">Remove</button>
+          <button type="button" id="bug-save">Save PNG</button>
+        </div>
+      </div>
+      <label>What went wrong?
+        <textarea id="bug-description" rows="4" maxlength="1000" required autofocus placeholder="What did you do, and what did you expect to happen?"></textarea>
+      </label>
+      <p id="bug-note"></p>
+      <p id="bug-status" role="status"></p>
+      <div class="bug-row">
+        <button type="button" id="bug-close">Close</button>
+        <button type="submit" id="bug-submit" disabled>Open email draft</button>
+      </div>
+    </form>
+  </dialog>
 
   <div class="view-switch">
     <button id="view-outliers-btn" class="view-btn active">Outliers</button>

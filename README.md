@@ -91,6 +91,12 @@ The 5× filter needs the follower count. Min Views and All work without it. The 
 
 Engagement rate divides likes plus comments by views and includes available TikTok shares and saves in the numerator. It requires likes, comments and at least one view. The panel shows a percentage and CSV stores the fraction.
 
+## Report a bug
+
+Click **Report a bug** in the panel header. Choose your Chrome window to include the panel, or choose a tab or screen. Chrome captures one frame. Cancel the picker to write a text-only report.
+
+Drag across the screenshot to circle a problem. You can mark multiple areas, undo the last circle, retake the screenshot or remove it. Check for private details before sharing. Add a description and click **Copy & open draft**. Paste the screenshot into the email and press **Send** in your mail app. If your app can't paste images, use **Save PNG** and attach the file.
+
 ## Development Workflow
 
 ### Watch mode with hot reload
@@ -155,6 +161,7 @@ All paths are relative to `apps/extension/`. `conductor.json` (Conductor workspa
 src/
 ├── sidepanel.html      — Side panel UI
 ├── sidepanel.ts        — Side panel logic (tab binding, readiness, Show/Sort, results, Library, CSV, share)
+├── bug-report.ts       — One-frame capture, screenshot circles and email draft
 ├── background.ts       — Background service worker (opens the tab's side panel on icon click)
 ├── injected.ts         — Scanner, isolated world (scrolling, per-platform tile readers, in-page grid)
 ├── page-bridge.ts      — Page-world reader for exact counts (Instagram Relay store, TikTok React props); opens Reels in Instagram's viewer
@@ -203,6 +210,7 @@ The scanner runs in the extension's isolated world, where it can talk to the sid
 - **Stats on Instagram videos** is off by default. When enabled, it reads visible feed videos and Reels even with the panel closed. To fill missing counts, it can send a video ID for views or a creator handle for profile metadata to Instagram over HTTPS using your existing session.
 - `chrome.storage.local` holds your Library, review reminders, video stats setting and retry time. The overlay keeps video IDs, handles and lookup results in the current document’s memory until reload, tab close or switch-off. The overlay can reuse follower counts for up to 24 hours. If no follower count is available, it remembers that result for up to one hour. Video view lookups, including missing results, can stay in memory for the life of the page.
 - Scan preferences stay in extension `localStorage`. The `outliers_view_v2` entry holds Show, the sort key and direction, and the minimum views, likes and comments.
+- Bug reports stay in the panel until you choose to copy the marked image, save a PNG or open an email draft. The draft includes your description and extension version. You decide what to send.
 - Copy and Prompt write to the clipboard on request. Outliers does not send data to an AI service.
 - Scans and Library entries record which counts are estimates. Finished scans include the stop reason and are kept in `chrome.storage.session` (in memory) until you press Reset or close the tab, so they come back when you return to a profile
 
