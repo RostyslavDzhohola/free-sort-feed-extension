@@ -68,7 +68,7 @@ export function buildOutliersCsv(outliers: OutliersEntry[], ctx: CsvExportContex
   rows.push(
     "rank,url,views,ratio,profile,filter_mode,threshold_label,exported_at,"
       + METRIC_HEADERS
-      + ",likes_hidden,followers,sort_by,sort_dir"
+      + ",likes_hidden,followers,sort_by,sort_dir,estimated_fields"
   );
 
   for (let i = 0; i < outliers.length; i++) {
@@ -87,6 +87,7 @@ export function buildOutliersCsv(outliers: OutliersEntry[], ctx: CsvExportContex
       num(ctx.followers ?? null),
       ctx.sortKey ?? "views",
       ctx.sortDir ?? "desc",
+      reel.estimated?.join("|") ?? "",
     ];
     rows.push(row.join(","));
   }
@@ -97,7 +98,7 @@ export function buildOutliersCsv(outliers: OutliersEntry[], ctx: CsvExportContex
 
 export function buildSavedCsv(saved: SavedReel[], ctx: SavedCsvExportContext): string {
   const rows: string[] = [];
-  rows.push("rank,url,views,multiplier,profile,saved_at,exported_at," + METRIC_HEADERS);
+  rows.push("rank,url,views,multiplier,profile,saved_at,exported_at," + METRIC_HEADERS + ",estimated_fields");
 
   for (let i = 0; i < saved.length; i++) {
     const reel = saved[i]!;
@@ -110,6 +111,7 @@ export function buildSavedCsv(saved: SavedReel[], ctx: SavedCsvExportContext): s
       escapeCsv(reel.savedAt),
       escapeCsv(ctx.exportedAt),
       ...metricColumns(reel),
+      reel.estimated?.join("|") ?? "",
     ];
     rows.push(row.join(","));
   }

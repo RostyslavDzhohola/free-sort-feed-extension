@@ -21,19 +21,20 @@ test("parses English and comma-decimal counts", async () => {
 test("CSV keeps the 1.0.x columns first and appends every metric", async () => {
   const { buildOutliersCsv, buildSavedCsv } = await loadModule("src/shared/export-csv.ts");
   const csv = buildOutliersCsv(
-    [{ url: "https://www.tiktok.com/@a/video/1", href: "/@a/video/1", views: 50_000, ratio: 25, platform: "tiktok", likes: 300, comments: 80, shares: 40, saves: 9, postedAt: 1_710_000_000, durationSec: 12 }],
+    [{ url: "https://www.tiktok.com/@a/video/1", href: "/@a/video/1", views: 50_000, estimated: ["views", "likes"], ratio: 25, platform: "tiktok", likes: 300, comments: 80, shares: 40, saves: 9, postedAt: 1_710_000_000, durationSec: 12 }],
     { profilePath: "https://www.tiktok.com/@a", filterMode: "all", thresholdLabel: "All videos", exportedAt: "2026-10-27T00:00:00.000Z", followers: 2_000, sortKey: "comments", sortDir: "desc" }
   );
   const [header, row] = csv.replace(/^﻿/, "").split("\n");
   assert.ok(header.startsWith("rank,url,views,ratio,profile,filter_mode,threshold_label,exported_at,"));
-  assert.match(header, /platform,likes,comments,shares,saves,engagement_rate,posted_at,duration_sec,likes_hidden,followers,sort_by,sort_dir$/);
+  assert.match(header, /platform,likes,comments,shares,saves,engagement_rate,posted_at,duration_sec,likes_hidden,followers,sort_by,sort_dir,estimated_fields$/);
   const cells = row.split(",");
   assert.equal(cells[2], "50000");
   assert.equal(cells[3], "25.0000");
   assert.equal(cells[8], "tiktok");
   assert.equal(cells[13], ((300 + 80 + 40 + 9) / 50_000).toFixed(4));
   assert.equal(cells[14], "2024-03-09T16:00:00.000Z");
-  assert.equal(cells.at(-2), "comments");
+  assert.equal(cells.at(-3), "comments");
+  assert.equal(cells.at(-1), "views|likes");
 
   // A Library entry saved by 1.0.x has only views and ratio.
   const saved = buildSavedCsv(
