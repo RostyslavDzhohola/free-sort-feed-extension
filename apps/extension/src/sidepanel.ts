@@ -3111,13 +3111,17 @@ shareCloseBtn.addEventListener("click", closeShareModal);
 function showFeedOverlaySwitch(on: boolean): void {
   feedOverlaySwitch.setAttribute("aria-checked", on ? "true" : "false");
 }
-chrome.storage.local.get(FEED_OVERLAY_KEY).then(function (stored) {
-  showFeedOverlaySwitch(stored[FEED_OVERLAY_KEY] !== false);
-}).catch(function () {
-  showFeedOverlaySwitch(true);
-});
 chrome.storage.onChanged.addListener(function (changes, area) {
-  if (area === "local" && FEED_OVERLAY_KEY in changes) showFeedOverlaySwitch(changes[FEED_OVERLAY_KEY]!.newValue !== false);
+  if (area === "local" && FEED_OVERLAY_KEY in changes) {
+    showFeedOverlaySwitch(changes[FEED_OVERLAY_KEY]!.newValue === true);
+    feedOverlaySwitch.disabled = false;
+  }
+});
+chrome.storage.local.get(FEED_OVERLAY_KEY).then(function (stored) {
+  if (feedOverlaySwitch.disabled) showFeedOverlaySwitch(stored[FEED_OVERLAY_KEY] === true);
+  feedOverlaySwitch.disabled = false;
+}).catch(function () {
+  // Leave the switch disabled until Chrome can read the preference.
 });
 feedOverlaySwitch.addEventListener("click", function () {
   const next = feedOverlaySwitch.getAttribute("aria-checked") !== "true";

@@ -65,6 +65,8 @@ function readFeedMedia(codes: string[]): FeedMediaMap {
 if (!window.__outliers_feed_bridge) {
   window.__outliers_feed_bridge = true;
   document.addEventListener(FEED_REQUEST_EVENT, function (ev) {
+    // Only the active overlay sends requests. Its host is removed when disabled.
+    if (!(ev.target instanceof HTMLElement) || ev.target.localName !== "outliers-feed-overlay") return;
     let codes: string[] = [];
     try {
       const parsed = JSON.parse(String((ev as CustomEvent<unknown>).detail)) as unknown;

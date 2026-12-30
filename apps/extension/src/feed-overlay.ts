@@ -1,4 +1,4 @@
-// Always-on Instagram overlay: a small badge on each video in the feed, the Reels tab and reel
+// Opt-in Instagram overlay: a small badge on each video in the feed, the Reels tab and reel
 // pages with its views, the creator's followers, views ÷ followers, and OUTLIER at 5× or more.
 // Views come from the page's own data (feed-bridge.ts). Followers come from the page when it has
 // them, otherwise from one profile lookup per creator, kept for a day.
@@ -48,23 +48,23 @@ function init(): void {
   if (window.__outliers_feed_overlay) return;
   window.__outliers_feed_overlay = true;
 
-  let enabled = true;
+  let enabled = false;
+  let generation = 0;
+  let sweepTimer: number | null = null;
   let host: HTMLElement | null = null;
   let layer: HTMLElement | null = null;
   const badges = new Map<HTMLVideoElement, HTMLElement>();
   const media = new Map<string, FeedMedia>();
   let followerCache: Record<string, FollowerCacheEntry> = {};
-  const queue: string[] = [];
-  let lookupBusy = false;
-  let backoffUntil = 0;
+  let lookup: AbortController | null = null;
+  let nextLookupAt = 0;
   let saveTimer: number | null = null;
-  let retryTimer: number | null = null;
   let frame: number | null = null;
   // The video each badge belongs to, and that video's post.
   const placed: Array<{ video: HTMLVideoElement; code: string; inArticle: boolean }> = [];
 
-  function ensureLayer(): HTMLElement {
-    if (layer && host?.isConnected) return layer;
+  function ensureLayer(): { host: HTMLElement; layer: HTMLElement } {
+    if (layer && host?.isConnected) return { host, layer };
     host = document.createElement("outliers-feed-overlay");
     const root = host.attachShadow({ mode: "closed" });
     const style = document.createElement("style");
@@ -74,7 +74,7 @@ function init(): void {
     root.append(style, layer);
     document.documentElement.appendChild(host);
     badges.clear();
-    return layer;
+    return { host, layer };
   }
 
   function clearAll(): void {
@@ -126,13 +126,6 @@ function init(): void {
     return isFresh(entry, Date.now()) ? entry.followers : undefined;
   }
 
-  function queueLookup(username: string): void {
-    const key = username.toLowerCase();
-    if (isFresh(followerCache[key], Date.now()) || queue.includes(key)) return;
-    queue.push(key);
-    void runQueue();
-  }
-
   // Every Instagram tab keeps its own copy; saves merge with what other tabs stored, newer wins.
   function adoptCache(incoming: Record<string, FollowerCacheEntry>): Record<string, FollowerCacheEntry> {
     followerCache = pruneFollowerCache(mergeFollowerCache(followerCache, incoming), Date.now());
@@ -142,9 +135,11 @@ function init(): void {
   function remember(key: string, followers: number | null): void {
     followerCache[key] = { followers, at: Date.now() };
     if (saveTimer != null) return;
+    const session = generation;
     saveTimer = window.setTimeout(function () {
       saveTimer = null;
       chrome.storage.local.get(FOLLOWER_CACHE_KEY).then(function (stored) {
+        if (!enabled || session !== generation) return;
         const theirs = stored[FOLLOWER_CACHE_KEY] as Record<string, FollowerCacheEntry> | undefined;
         return chrome.storage.local.set({ [FOLLOWER_CACHE_KEY]: adoptCache(theirs && typeof theirs === "object" ? theirs : {}) });
       }).catch(function () {
@@ -153,66 +148,34 @@ function init(): void {
     }, 2000);
   }
 
-  // After a backoff, carry on with whoever is still waiting.
-  function retryAfterBackoff(): void {
-    if (retryTimer != null) return;
-    retryTimer = window.setTimeout(function () {
-      retryTimer = null;
-      void runQueue();
-    }, Math.max(0, backoffUntil - Date.now()) + 250);
-  }
-
-  async function runQueue(): Promise<void> {
-    if (lookupBusy) return;
-    lookupBusy = true;
+  // The next sweep retries only creators still visible. Never queue a browsing history.
+  async function lookupFollowers(username: string): Promise<void> {
+    if (!enabled || lookup || Date.now() < nextLookupAt) return;
+    const key = username.toLowerCase();
+    if (isFresh(followerCache[key], Date.now())) return;
+    const controller = new AbortController();
+    lookup = controller;
+    const { signal } = controller;
     try {
-      while (queue.length > 0 && enabled) {
-        if (Date.now() < backoffUntil) {
-          retryAfterBackoff();
-          break;
-        }
-        // Look up the creators still on screen first; anyone scrolled past waits.
-        const onScreen = new Set(placedUsernames());
-        const at = queue.findIndex((u) => onScreen.has(u));
-        const key = queue.splice(at >= 0 ? at : 0, 1)[0]!;
-        if (isFresh(followerCache[key], Date.now())) continue;
-        try {
-          const res = await fetch("/api/v1/users/web_profile_info/?username=" + encodeURIComponent(key), {
-            credentials: "include",
-            headers: { "x-ig-app-id": IG_APP_ID, "x-requested-with": "XMLHttpRequest" },
-          });
-          if (res.status === 404) {
-            remember(key, null);
-          } else if (!res.ok) {
-            // Rate limited or signed out: stop asking for a while.
-            backoffUntil = Date.now() + LOOKUP_BACKOFF_MS;
-            queue.unshift(key);
-            retryAfterBackoff();
-            break;
-          } else {
-            remember(key, followersFromProfileInfo(await res.json()));
-          }
-        } catch {
-          backoffUntil = Date.now() + LOOKUP_BACKOFF_MS;
-          queue.unshift(key);
-          retryAfterBackoff();
-          break;
-        }
-        schedulePaint();
-        await new Promise((r) => setTimeout(r, LOOKUP_GAP_MS));
+      const res = await fetch("/api/v1/users/web_profile_info/?username=" + encodeURIComponent(key), {
+        credentials: "include",
+        headers: { "x-ig-app-id": IG_APP_ID, "x-requested-with": "XMLHttpRequest" },
+        signal,
+      });
+      if (!res.ok && res.status !== 404) {
+        if (!signal.aborted) nextLookupAt = Date.now() + LOOKUP_BACKOFF_MS;
+        return;
       }
+      const followers = res.status === 404 ? null : followersFromProfileInfo(await res.json());
+      if (signal.aborted) return;
+      remember(key, followers);
+      nextLookupAt = Date.now() + LOOKUP_GAP_MS;
+      schedulePaint();
+    } catch {
+      if (!signal.aborted) nextLookupAt = Date.now() + LOOKUP_BACKOFF_MS;
     } finally {
-      lookupBusy = false;
+      if (lookup === controller) lookup = null;
     }
-  }
-
-  function placedUsernames(): string[] {
-    const out: string[] = [];
-    for (const p of placed) {
-      const u = media.get(p.code)?.username;
-      if (u) out.push(u.toLowerCase());
-    }
-    return out;
   }
 
   // ── Drawing ─────────────────────────────────────────────────────────────
@@ -257,7 +220,7 @@ function init(): void {
   function paint(): void {
     frame = null;
     if (!enabled) return;
-    const root = ensureLayer();
+    const root = ensureLayer().layer;
     const keep = new Set<HTMLVideoElement>();
     for (const p of placed) {
       const m = media.get(p.code);
@@ -311,11 +274,13 @@ function init(): void {
       want.push(hit.code);
     });
     if (want.length > 0) {
-      const fresh = requestFeedMedia(Array.from(new Set(want)));
-      for (const code of Object.keys(fresh)) {
-        const m = fresh[code]!;
+      const codes = Array.from(new Set(want));
+      const fresh = requestFeedMedia(ensureLayer().host, codes);
+      for (const code of codes) {
+        const m = fresh[code];
+        if (!m) continue;
         media.set(code, m);
-        if (m.followers == null && m.username) queueLookup(m.username);
+        if ((m.isVideo || m.views != null) && m.followers == null && m.username) void lookupFollowers(m.username);
       }
     }
     // Photos have no views to compare; leave them alone.
@@ -329,36 +294,53 @@ function init(): void {
 
   // ── Wiring ──────────────────────────────────────────────────────────────
   function applyEnabled(next: boolean): void {
+    if (enabled === next && generation !== 0) return;
+    const session = ++generation;
     enabled = next;
-    if (enabled) {
-      sweep();
-      void runQueue();
-    } else {
+    if (!enabled) {
+      lookup?.abort();
+      lookup = null;
+      if (sweepTimer != null) window.clearInterval(sweepTimer);
+      if (saveTimer != null) window.clearTimeout(saveTimer);
+      if (frame != null) cancelAnimationFrame(frame);
+      sweepTimer = saveTimer = frame = null;
+      window.removeEventListener("scroll", schedulePaint, true);
+      window.removeEventListener("resize", schedulePaint);
+      media.clear();
+      followerCache = {};
       clearAll();
+      return;
     }
-  }
 
-  chrome.storage.local.get([FEED_OVERLAY_KEY, FOLLOWER_CACHE_KEY]).then(function (stored) {
-    const cached = stored[FOLLOWER_CACHE_KEY] as Record<string, FollowerCacheEntry> | undefined;
-    if (cached && typeof cached === "object") adoptCache(cached);
-    applyEnabled(stored[FEED_OVERLAY_KEY] !== false);
-  }).catch(function () {
-    applyEnabled(true);
-  });
+    chrome.storage.local.get(FOLLOWER_CACHE_KEY).then(function (stored) {
+      const cached = stored[FOLLOWER_CACHE_KEY] as Record<string, FollowerCacheEntry> | undefined;
+      if (session === generation && cached && typeof cached === "object") adoptCache(cached);
+    }).catch(function () {
+      // A missing cache does not change the user's explicit preference.
+    }).then(function () {
+      if (session !== generation || !enabled) return;
+      window.addEventListener("scroll", schedulePaint, { passive: true, capture: true });
+      window.addEventListener("resize", schedulePaint, { passive: true });
+      sweepTimer = window.setInterval(sweep, SWEEP_MS);
+      sweep();
+    });
+  }
 
   chrome.storage.onChanged.addListener(function (changes, area) {
     if (area !== "local") return;
-    if (FEED_OVERLAY_KEY in changes) applyEnabled(changes[FEED_OVERLAY_KEY]!.newValue !== false);
+    if (FEED_OVERLAY_KEY in changes) applyEnabled(changes[FEED_OVERLAY_KEY]!.newValue === true);
     const saved = changes[FOLLOWER_CACHE_KEY]?.newValue as Record<string, FollowerCacheEntry> | undefined;
-    if (saved && typeof saved === "object") {
+    if (enabled && saved && typeof saved === "object") {
       adoptCache(saved);
       schedulePaint();
     }
   });
-
-  window.addEventListener("scroll", schedulePaint, { passive: true, capture: true });
-  window.addEventListener("resize", schedulePaint, { passive: true });
-  window.setInterval(sweep, SWEEP_MS);
+  chrome.storage.local.get(FEED_OVERLAY_KEY).then(function (stored) {
+    // A change event can arrive before this initial read returns.
+    if (generation === 0) applyEnabled(stored[FEED_OVERLAY_KEY] === true);
+  }).catch(function () {
+    // Without the preference we have no consent to read the page.
+  });
 }
 
 init();

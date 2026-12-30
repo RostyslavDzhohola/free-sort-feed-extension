@@ -49,7 +49,7 @@ export async function keepScan(tabId: number, kept: KeptScanLike): Promise<boole
   }
 }
 
-/** chrome.storage.local: false turns the Instagram feed overlay off. Missing means on. */
+/** chrome.storage.local: only an explicit true enables automatic Instagram video stats. */
 export const FEED_OVERLAY_KEY = "outliers_feed_overlay";
 
 /** chrome.storage.local: looked-up follower counts by lowercase username (FollowerCacheEntry). */

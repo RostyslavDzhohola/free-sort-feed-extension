@@ -18,7 +18,7 @@ export interface FeedMedia {
 export type FeedMediaMap = Record<string, FeedMedia>;
 
 /** Ask the bridge about these shortcodes. Returns {} when the bridge isn't there. */
-export function requestFeedMedia(codes: string[]): FeedMediaMap {
+export function requestFeedMedia(host: HTMLElement, codes: string[]): FeedMediaMap {
   let result: FeedMediaMap = {};
   const onResponse = function (ev: Event): void {
     const detail = (ev as CustomEvent<unknown>).detail;
@@ -32,7 +32,7 @@ export function requestFeedMedia(codes: string[]): FeedMediaMap {
   };
   document.addEventListener(FEED_RESPONSE_EVENT, onResponse);
   try {
-    document.dispatchEvent(new CustomEvent(FEED_REQUEST_EVENT, { detail: JSON.stringify(codes) }));
+    host.dispatchEvent(new CustomEvent(FEED_REQUEST_EVENT, { bubbles: true, detail: JSON.stringify(codes) }));
   } finally {
     document.removeEventListener(FEED_RESPONSE_EVENT, onResponse);
   }
