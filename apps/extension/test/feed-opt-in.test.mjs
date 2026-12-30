@@ -21,28 +21,36 @@ function start(preference, storage = {}, missingViews = false) {
     events.dispatchEvent(new Event("scroll"));
   };
   state.mediaReads = [];
+  state.counts = { views: missingViews ? null : 1250, followers: null };
+  state.top = 0;
   const video = {
-    getBoundingClientRect: () => ({ left: 0, top: 0, right: 400, bottom: 600, width: 400 }),
+    isConnected: true,
+    getBoundingClientRect: () => ({ left: 0, top: state.top, right: 400, bottom: state.top + 600, width: 400 }),
     closest: () => null,
     checkVisibility: () => true,
   };
   document.getElementsByTagName = () => { state.reads++; return [video]; };
-  document.documentElement = { clientWidth: 600, appendChild() {} };
+  document.documentElement = { clientWidth: 900, appendChild(host) { host.isConnected = true; } };
   document.createElement = () => ({
-    attachShadow: () => ({ append() {} }),
-    remove() {},
+    children: [], dataset: {}, style: {}, classList: { toggle() {} },
+    set textContent(text) { this.firstChild = text ? { data: text } : null; },
+    attachShadow: () => ({ append(_style, layer) { state.layer = layer; } }),
+    append(...nodes) { this.children.push(...nodes); },
+    appendChild(node) { this.append(node); },
+    replaceChildren(...nodes) { this.children = nodes; },
+    remove() { this.isConnected = false; },
     dispatchEvent(event) {
       const [code] = JSON.parse(event.detail);
       state.mediaReads.push(code);
       const username = code === "Example" ? "creator" : code.toLowerCase();
-      const data = { [code]: { isVideo: true, pk: "12345", views: missingViews ? null : 1250, username, followers: null } };
+      const data = { [code]: { isVideo: true, pk: "12345", username, ...state.counts } };
       document.dispatchEvent(new CustomEvent("outliers:feed-response", { detail: JSON.stringify(data) }));
     },
   });
   runInNewContext(bundle.outputFiles[0].text, {
     document, AbortController, CustomEvent, Date: { now: () => state.now, parse: Date.parse },
     window: {
-      location, innerWidth: 600, innerHeight: 800,
+      location, innerWidth: 900, innerHeight: 800,
       addEventListener: events.addEventListener.bind(events), removeEventListener(type, fn, capture) { events.removeEventListener(type, fn, { capture }); },
       setInterval(fn) { state.interval = fn; return 1; },
       clearInterval() { state.interval = null; },
@@ -124,6 +132,32 @@ test("turning off wins over late startup and backoff reads", async () => {
     state.set(false);
     assert.equal(state.requests[0].signal.aborted, true);
   }
+});
+
+test("the stats card reuses unchanged text on scroll and updates counts and verdict on refresh", async () => {
+  const feed = start({ [key]: true });
+  feed.counts = { followers: 10_000, views: 50_000 };
+  feed.top = 120;
+  await setImmediate();
+  const card = () => feed.layer.children[0];
+  const rows = () => card().children.map(row => row.children.map(span => span.firstChild));
+  const labels = () => rows().map(row => row.map(node => node.data));
+  assert.deepEqual(labels(), [["Followers", "10K"], ["Views", "50K"], ["5.0×", "OUTLIER"]]);
+  const before = rows().flat();
+  const position = card().style.transform;
+  feed.top = 30;
+  feed.scroll("Example");
+  feed.frame();
+  assert.notEqual(card().style.transform, position);
+  const after = rows().flat();
+  assert.equal(after.length, before.length);
+  before.forEach((node, i) => assert.equal(after[i], node));
+
+  feed.counts = { followers: 8_000, views: 16_000 };
+  feed.interval();
+  assert.deepEqual(labels(), [["Followers", "8K"], ["Views", "16K"], ["2.0×", "Not an outlier"]]);
+  assert.equal(feed.layer.children.length, 1);
+  assert.equal(feed.requests.length, 0);
 });
 
 test("scroll discovers the new Reel on the next frame without rereading unchanged posts", async () => {
