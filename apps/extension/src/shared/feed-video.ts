@@ -1,0 +1,50 @@
+import { mediaCode } from "./feed-stats";
+
+const MIN_VIDEO_WIDTH = 160;
+
+/** A link on the video itself is stronger evidence than a changing Reels URL. */
+export function videoIdentity(video: HTMLVideoElement, urlCode: string | null, largest: HTMLVideoElement | null) {
+  const article = video.closest("article");
+  const direct = mediaCode(video.closest("a[href]")?.getAttribute("href") ?? "");
+  if (article) {
+    const codes = new Set<string>();
+    for (const link of article.querySelectorAll("a[href]")) {
+      const code = mediaCode(link.getAttribute("href") ?? "");
+      if (code) codes.add(code);
+    }
+    if (codes.size > 1 && !direct) return null;
+    const local = direct ?? codes.values().next().value;
+    if (local) return { code: local, inArticle: true };
+  }
+  if (video !== largest) return null;
+  // During the transition between Reels, wait until the address catches up.
+  if (direct && urlCode && direct !== urlCode) return null;
+  const code = direct ?? urlCode;
+  return code ? { code, inArticle: !!article } : null;
+}
+
+/** Restrict both requests and badge placement to the visible part of a video. */
+export function visibleVideo(video: HTMLVideoElement) {
+  const rect = video.getBoundingClientRect();
+  let top = Math.max(0, rect.top);
+  let bottom = Math.min(window.innerHeight, rect.bottom);
+  let left = Math.max(0, rect.left);
+  let right = Math.min(window.innerWidth, rect.right);
+  if (right - left < MIN_VIDEO_WIDTH || bottom - top < 44) return null;
+  if (!video.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return null;
+  for (let el = video.parentElement; el && el !== document.body; el = el.parentElement) {
+    const style = getComputedStyle(el);
+    if (style.display === "contents" || (style.overflowX === "visible" && style.overflowY === "visible")) continue;
+    const bounds = el.getBoundingClientRect();
+    if (style.overflowY !== "visible") {
+      top = Math.max(top, bounds.top);
+      bottom = Math.min(bottom, bounds.bottom);
+    }
+    if (style.overflowX !== "visible") {
+      left = Math.max(left, bounds.left);
+      right = Math.min(right, bounds.right);
+    }
+    if (right - left < MIN_VIDEO_WIDTH || bottom - top < 44) return null;
+  }
+  return { top, bottom, left, width: right - left, area: (right - left) * (bottom - top), videoTop: rect.top };
+}

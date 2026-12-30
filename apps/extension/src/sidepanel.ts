@@ -1,5 +1,5 @@
 import { startHotReload } from "./hot-reload";
-import { SAVED_REELS_KEY, keepScan, scanSnapshotKey } from "./shared/storage-keys";
+import { FEED_OVERLAY_KEY, SAVED_REELS_KEY, keepScan, scanSnapshotKey } from "./shared/storage-keys";
 import { CLOSE_PANEL_MESSAGE, panelPortName } from "./shared/panel-port";
 import { buildOutliersCsv, buildSavedCsv } from "./shared/export-csv";
 import { buildAgentPrompt } from "./shared/agent-prompt";
@@ -102,6 +102,8 @@ const shareCopyCaptionBtn = document.getElementById("share-copy-caption-btn") as
 const shareCopyLinksBtn = document.getElementById("share-copy-links-btn") as HTMLButtonElement;
 const shareCloseBtn = document.getElementById("share-close-btn") as HTMLButtonElement;
 const emailLink = document.getElementById("email-link") as HTMLAnchorElement;
+const feedConsent = document.getElementById("feed-consent") as HTMLDialogElement;
+const feedOverlaySwitch = document.getElementById("feed-overlay-switch") as HTMLButtonElement;
 
 const scanLimitSlider = document.getElementById("scan-limit-slider") as HTMLInputElement;
 const scanLimitValue = document.getElementById("scan-limit-value") as HTMLSpanElement;
@@ -1253,42 +1255,22 @@ function showLoading(): void {
   statsArea.appendChild(wrapper);
 }
 
-function showNotice(msg: string, hint?: string): void {
-  const offerTikTok = !hasTikTokAccess;
-  const key = "notice:" + msg + ":" + (hint ?? "") + (offerTikTok ? ":tiktok" : "");
+function showNotice(msg = "Open a profile to scan."): void {
+  const key = "notice:" + msg + (hasTikTokAccess ? "" : ":tiktok");
   if (statsMessageKey === key) return;
   statsMessageKey = key;
   clearElement(statsArea);
-  const el = document.createElement("div");
-  el.className = "status-msg";
-  el.textContent = msg;
-  statsArea.appendChild(el);
-  if (hint) {
-    const hintEl = document.createElement("div");
-    hintEl.className = "stat-hint";
-    hintEl.textContent = hint;
-    statsArea.appendChild(hintEl);
+  const row = document.createElement("div");
+  row.className = "profile-notice";
+  row.textContent = msg;
+  if (!hasTikTokAccess) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Enable TikTok";
+    button.addEventListener("click", requestTikTokAccess);
+    row.appendChild(button);
   }
-  if (offerTikTok) statsArea.appendChild(buildTikTokCard());
-}
-
-// TikTok access is optional, so updating Outliers never asks existing users to re-approve it.
-function buildTikTokCard(): HTMLElement {
-  const card = document.createElement("div");
-  card.className = "platform-card";
-  const title = document.createElement("div");
-  title.className = "platform-card-title";
-  title.textContent = "Scan TikTok profiles too";
-  const body = document.createElement("p");
-  body.textContent = "Outliers works on TikTok. Chrome will ask once to let it read tiktok.com; nothing leaves your browser.";
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = "Turn on TikTok";
-  button.addEventListener("click", requestTikTokAccess);
-  card.appendChild(title);
-  card.appendChild(body);
-  card.appendChild(button);
-  return card;
+  statsArea.appendChild(row);
 }
 
 function requestTikTokAccess(): void {
@@ -2545,14 +2527,8 @@ async function rehydrateOnce(tabId: number, generation: number, epoch: number): 
     clearRenderedScan();
     updateRunAvailability();
     hideReviewPrompt();
-    // Chrome can also refuse a profile page itself, when the user limits Outliers' site access.
-    // The TikTok card covers TikTok while it's off; otherwise say how to let Outliers in.
-    showNotice(
-      "Open an Instagram or TikTok profile to scan its videos.",
-      hasTikTokAccess || lastKnownProfileRef?.platform !== "tiktok"
-        ? "On a profile already? Chrome may be blocking Outliers on this site: click the puzzle icon in the toolbar and allow Outliers here."
-        : undefined
-    );
+    const blockedProfile = lastKnownProfileRef && (hasTikTokAccess || lastKnownProfileRef.platform !== "tiktok");
+    showNotice(blockedProfile ? "Allow Outliers on this site." : undefined);
     return;
   }
 
@@ -2571,11 +2547,7 @@ async function rehydrateOnce(tabId: number, generation: number, epoch: number): 
     latestProfileInfo = null;
     updateRunAvailability();
     hideReviewPrompt();
-    showNotice(
-      url && isContentPermalink(url)
-        ? "Open the creator's profile to scan their videos."
-        : "Open an Instagram or TikTok profile to scan its videos."
-    );
+    showNotice(url && isContentPermalink(url) ? "Open the creator’s profile." : undefined);
     return;
   }
 
@@ -2637,7 +2609,7 @@ async function rehydrateOnce(tabId: number, generation: number, epoch: number): 
   if (Date.now() - profileWaitStartedAt < PROFILE_WAIT_HINT_MS) {
     showLoading();
   } else {
-    showNotice("Couldn't read this profile yet. Scroll to the top of the profile; Outliers keeps checking.");
+    showNotice("Scroll to the top of the profile.");
   }
 }
 
@@ -3166,6 +3138,47 @@ shareOutliersBtn.addEventListener("click", function () {
 });
 
 shareCloseBtn.addEventListener("click", closeShareModal);
+// The Instagram feed overlay (feed-overlay.ts) reads the same key and follows it live.
+function showFeedOverlaySwitch(on: boolean): void {
+  feedOverlaySwitch.setAttribute("aria-checked", on ? "true" : "false");
+}
+chrome.storage.onChanged.addListener(function (changes, area) {
+  if (area === "local" && FEED_OVERLAY_KEY in changes) {
+    showFeedOverlaySwitch(changes[FEED_OVERLAY_KEY]!.newValue === true);
+    feedOverlaySwitch.disabled = false;
+  }
+});
+chrome.storage.local.get(FEED_OVERLAY_KEY).then(function (stored) {
+  if (feedOverlaySwitch.disabled) showFeedOverlaySwitch(stored[FEED_OVERLAY_KEY] === true);
+  feedOverlaySwitch.disabled = false;
+}).catch(function () {
+  // Leave the switch disabled until Chrome can read the preference.
+});
+function saveFeedPreference(enabled: boolean): void {
+  feedOverlaySwitch.disabled = true;
+  chrome.storage.local.set({ [FEED_OVERLAY_KEY]: enabled }).then(function () {
+    showFeedOverlaySwitch(enabled);
+  }).catch(function () {
+    statusEl.textContent = "Couldn’t save Instagram stats settings.";
+    statusEl.className = "status-msg error";
+  }).finally(function () {
+    feedOverlaySwitch.disabled = false;
+  });
+}
+
+feedOverlaySwitch.addEventListener("click", function () {
+  if (feedOverlaySwitch.getAttribute("aria-checked") === "true") {
+    saveFeedPreference(false);
+    return;
+  }
+  // Escape leaves a dialog's previous returnValue intact. Always reset it before opening.
+  feedConsent.returnValue = "";
+  feedConsent.showModal();
+});
+feedConsent.addEventListener("close", function () {
+  if (feedConsent.returnValue === "enable") saveFeedPreference(true);
+});
+
 emailLink.addEventListener("click", function (ev) {
   ev.preventDefault();
   void openMailto(emailLink.href);
@@ -3698,7 +3711,7 @@ async function init(): Promise<void> {
   if (ownTab != null) connectToBackground(ownTab);
   const tabId = ownTab ?? (await getActiveTabId());
   if (!tabId) {
-    showNotice("Open an Instagram or TikTok profile to scan its videos.");
+    showNotice();
     return;
   }
   await bindToTab(tabId);

@@ -27,7 +27,13 @@ const bundle = await build({
 function startPanel(initialUrl) {
   const cleanup = Promise.withResolvers();
   const elements = new Map();
-  const createElement = () => ({ style: {}, addEventListener(type, fn) { this[type] = fn; }, appendChild() {} });
+  const createElement = () => ({
+    style: {},
+    setAttribute(key, value) { this[key] = value; },
+    getAttribute(key) { return this[key] ?? null; },
+    addEventListener(type, fn) { this[type] = fn; },
+    appendChild() {},
+  });
   const getElementById = id => {
     if (!elements.has(id)) elements.set(id, createElement());
     return elements.get(id);
@@ -41,6 +47,7 @@ function startPanel(initialUrl) {
     navigator: { clipboard: { async writeText(text) { panel.copied = text; } } },
     document: { getElementById, createElement, createTextNode() {}, querySelectorAll: () => [], addEventListener() {} },
     chrome: {
+      storage: { local: { async get() { return {}; } }, onChanged: { addListener() {} } },
       runtime: { onMessage: { addListener(fn) { onMessage = fn; } } },
       scripting: { executeScript: () => cleanup.promise },
     },

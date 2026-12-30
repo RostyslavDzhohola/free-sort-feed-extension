@@ -1,0 +1,231 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { setImmediate } from "node:timers/promises";
+import { build } from "esbuild";
+
+const bundle = await build({ entryPoints: ["src/feed-overlay.ts"], bundle: true, write: false });
+const key = "outliers_feed_overlay";
+
+// Exercise the bundled content script, including its initial asynchronous preference read.
+function start(preference, storage = {}, missingViews = false) {
+  let change;
+  let nextTimerId = 2;
+  const timeouts = new Map();
+  const state = { bridges: 0, reads: 0, requests: [], now: Date.now(), interval: null };
+  const document = new EventTarget();
+  const video = {
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 400, bottom: 600, width: 400 }),
+    closest: () => null,
+    checkVisibility: () => true,
+  };
+  document.querySelectorAll = () => { state.reads++; return [video]; };
+  document.documentElement = { appendChild() {} };
+  document.createElement = () => ({
+    attachShadow: () => ({ append() {} }),
+    remove() {},
+    dispatchEvent() {
+      const data = { Example: { isVideo: true, pk: "12345", views: missingViews ? null : 1250, username: "creator", followers: null } };
+      document.dispatchEvent(new CustomEvent("outliers:feed-response", { detail: JSON.stringify(data) }));
+    },
+  });
+  runInNewContext(bundle.outputFiles[0].text, {
+    document, AbortController, CustomEvent, Date: { now: () => state.now, parse: Date.parse },
+    window: {
+      location: { pathname: "/reels/Example/" }, innerWidth: 600, innerHeight: 800,
+      addEventListener() {}, removeEventListener() {},
+      setInterval(fn) { state.interval = fn; return 1; },
+      clearInterval() { state.interval = null; },
+      setTimeout(fn) {
+        const id = nextTimerId++;
+        timeouts.set(id, fn);
+        return id;
+      },
+      clearTimeout(id) { timeouts.delete(id); },
+    },
+    requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+    fetch(url, options) {
+      const pending = Promise.withResolvers();
+      state.requests.push({ ...pending, signal: options.signal, url });
+      return pending.promise;
+    },
+    chrome: { runtime: { async sendMessage() { state.bridges++; return true; } }, storage: {
+      onChanged: { addListener(fn) { change = fn; } },
+      local: {
+        async get(k) {
+          if (preference === null) throw new Error("unavailable");
+          return k === key ? preference : storage;
+        },
+        async set(data) { Object.assign(storage, data); },
+      },
+    } },
+  });
+  state.runPendingTimeouts = async () => {
+    for (const [id, fn] of [...timeouts]) {
+      if (timeouts.delete(id)) fn();
+    }
+    await setImmediate();
+  };
+  state.backoff = value => change({ outliers_feed_backoff: { newValue: value } }, "local");
+  state.set = value => change({ [key]: { newValue: value } }, "local");
+  return state;
+}
+
+test("feed access requires an explicit true, including after storage errors or removal", async () => {
+  for (const preference of [{}, { [key]: false }, { [key]: "true" }, null]) {
+    const state = start(preference);
+    await setImmediate();
+    assert.equal(state.interval, null);
+    assert.equal(state.bridges, 0);
+    assert.equal(state.reads, 0);
+    assert.equal(state.requests.length, 0);
+  }
+  const state = start({ [key]: true });
+  await setImmediate();
+  assert.equal(state.reads, 1);
+  assert.equal(state.requests.length, 1);
+  const sweep = state.interval;
+  state.set(undefined);
+  assert.equal(state.interval, null);
+  assert.equal(state.requests[0].signal.aborted, true);
+  state.requests[0].resolve({ ok: true, json: async () => ({ data: { user: { follower_count: 50 } } }) });
+  await setImmediate();
+  sweep();
+  assert.equal(state.reads, 1);
+  assert.equal(state.requests.length, 1);
+});
+
+test("turning off wins over late startup and backoff reads", async () => {
+  for (const waitForPreference of [true, false]) {
+    const pending = Promise.withResolvers();
+    const state = waitForPreference ? start(pending.promise) : start({ [key]: true }, pending.promise);
+    await setImmediate();
+    state.set(false);
+    pending.resolve({ [key]: true });
+    await setImmediate();
+    assert.equal(state.bridges, 0);
+    assert.equal(state.reads, 0);
+    assert.equal(state.requests.length, 0);
+    assert.equal(state.interval, null);
+    state.set(true);
+    await setImmediate();
+    assert.equal(state.requests.length, 1);
+    state.set(false);
+    assert.equal(state.requests[0].signal.aborted, true);
+  }
+});
+
+test("a media 429 also pauses creator lookups across tabs and re-enabling", async () => {
+  const saved = {};
+  const feed = start({ [key]: true }, saved, true);
+  await setImmediate();
+  assert.match(feed.requests[0].url, /media\/12345\/info/);
+  const now = feed.now;
+  feed.requests[0].resolve({ ok: false, status: 429, headers: new Headers({ "retry-after": "1200" }) });
+  await setImmediate();
+  assert.ok(saved.outliers_feed_backoff >= now + 1200000);
+  feed.set(false);
+  feed.set(true);
+  const other = start({ [key]: true }, saved);
+  await setImmediate();
+  feed.interval();
+  other.interval();
+  assert.equal(feed.requests.length, 1);
+  assert.equal(other.requests.length, 0);
+});
+
+test("oversized deadlines are bounded on 429, startup and storage events", async () => {
+  const day = 86_400_000;
+  for (const source of ["response", "startup", "event"]) {
+    const saved = source === "startup" ? { outliers_feed_backoff: Date.now() + 365 * day } : {};
+    const feed = start({ [key]: true }, saved);
+    await setImmediate();
+    if (source === "response") {
+      feed.requests[0].resolve({ ok: false, status: 429, headers: new Headers({ "retry-after": "31536000" }) });
+    } else if (source === "event") {
+      feed.backoff(feed.now + 365 * day);
+      feed.requests[0].resolve({ ok: false, status: 429, headers: new Headers({ "retry-after": "600" }) });
+    }
+    await setImmediate();
+    assert.equal(saved.outliers_feed_backoff, feed.now + day);
+    const count = source === "startup" ? 0 : 1;
+    feed.now += day - 1;
+    feed.interval();
+    assert.equal(feed.requests.length, count);
+    feed.now++;
+    feed.interval();
+    assert.equal(feed.requests.length, count + 1);
+  }
+});
+
+test("creator lookups stay in tab memory and are discarded on switch-off", async () => {
+  const saved = {};
+  const feed = start({ [key]: true }, saved);
+  await setImmediate();
+  feed.requests[0].resolve({ ok: false, status: 404 });
+  await setImmediate();
+  feed.now += 3000;
+  await feed.runPendingTimeouts();
+  assert.equal(feed.requests[0].signal.aborted, false);
+  feed.interval();
+  assert.equal(feed.requests.length, 1);
+  assert.deepEqual(saved, {});
+  feed.set(false);
+  feed.set(true);
+  await setImmediate();
+  assert.equal(feed.requests.length, 2);
+  feed.requests[1].resolve({ ok: false, status: 404 });
+  await setImmediate();
+  await feed.runPendingTimeouts();
+  assert.deepEqual(saved, {});
+});
+
+test("upgrading removes both old follower caches without touching consent, backoff or saved videos", async () => {
+  const worker = await build({
+    entryPoints: ["src/background.ts"], bundle: true, write: false, define: { __OUTLIERS_WATCH__: "false" },
+  });
+  const storage = {
+    outliers_follower_cache: { creator: {} }, outliers_follower_cache_v2: { creator: {} },
+    [key]: true, outliers_feed_backoff: 123, outliers_saved_reels: ["saved"],
+  };
+  let installed;
+  const event = { addListener() {} };
+  runInNewContext(worker.outputFiles[0].text, { chrome: {
+    sidePanel: { async setPanelBehavior() {} }, action: { onClicked: event }, tabs: { onRemoved: event },
+    runtime: { onInstalled: { addListener(fn) { installed = fn; } }, onMessage: event, onConnect: event },
+    storage: { local: { async remove(keys) { for (const k of keys) delete storage[k]; } } },
+  } });
+  installed({ reason: "update" });
+  await setImmediate();
+  assert.deepEqual(storage, { [key]: true, outliers_feed_backoff: 123, outliers_saved_reels: ["saved"] });
+});
+
+test("a linked Reel waits for a conflicting URL and works on the plain Reels route", async () => {
+  const { videoIdentity } = await importFeedVideo();
+  const video = { closest: selector => selector === "a[href]" ? { getAttribute: () => "/reel/CodeB/" } : null };
+  assert.equal(videoIdentity(video, "CodeA", video), null);
+  assert.equal(videoIdentity(video, null, video)?.code, "CodeB");
+  assert.equal(videoIdentity(video, "CodeB", null), null);
+});
+
+async function importFeedVideo(globals = {}) {
+  const bundle = await build({ entryPoints: ["src/shared/feed-video.ts"], format: "cjs", bundle: true, write: false });
+  const module = { exports: {} };
+  runInNewContext(bundle.outputFiles[0].text, { module, ...globals });
+  return module.exports;
+}
+
+test("visibility and clipping filter videos before requests and placement", async () => {
+  const { visibleVideo } = await importFeedVideo({
+    window: { innerWidth: 700, innerHeight: 700 }, document: {}, getComputedStyle: () => ({ overflowX: "visible", overflowY: "hidden" }),
+  });
+  const video = {
+    getBoundingClientRect: () => ({ top: -70, bottom: 580, left: 40, right: 440 }),
+    checkVisibility: () => false,
+  };
+  assert.equal(visibleVideo(video), null);
+  video.checkVisibility = () => true;
+  assert.equal(visibleVideo(video).top, 0);
+  video.parentElement = { getBoundingClientRect: () => ({ top: 600, bottom: 640 }) };
+  assert.equal(visibleVideo(video), null);
+});

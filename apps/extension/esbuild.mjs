@@ -61,6 +61,8 @@ const entryPoints = [
   { in: "src/sidepanel.ts", out: "sidepanel" },
   { in: "src/injected.ts", out: "injected" },
   { in: "src/page-bridge.ts", out: "page-bridge" },
+  { in: "src/feed-bridge.ts", out: "feed-bridge" },
+  { in: "src/feed-overlay.ts", out: "feed-overlay" },
   { in: "src/background.ts", out: "background" },
 ];
 

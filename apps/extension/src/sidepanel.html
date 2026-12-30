@@ -913,6 +913,61 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    /* ── Feed overlay switch ─────────────────────── */
+    .feed-overlay-row {
+      margin-top: auto;
+      padding: 12px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .feed-overlay-row ~ .footer { margin-top: 0; }
+    .feed-consent {
+      margin: auto;
+      width: min(340px, calc(100% - 32px));
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      color: var(--text);
+      background: var(--surface);
+    }
+    .feed-consent::backdrop { background: rgba(49, 22, 88, 0.42); }
+    .feed-consent h2 { font-size: 16px; }
+    .feed-consent p { margin: 12px 0 18px; font-size: 13px; line-height: 1.5; }
+    .feed-consent form { display: flex; gap: 10px; }
+    .feed-consent button { flex: 1; padding: 9px 4px; font-weight: 700; font-size: 13px; }
+    .feed-consent button[value="enable"] { background: var(--purple-key); color: white; }
+    .feed-switch {
+      scroll-margin-bottom: 80px;
+      position: relative;
+      flex: none;
+      width: 40px;
+      height: 22px;
+      border-radius: 999px;
+      border: 1px solid var(--muted);
+      background: var(--muted);
+      cursor: pointer;
+      padding: 0;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .feed-switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+      transition: transform 0.15s ease;
+    }
+    .feed-switch[aria-checked="true"] { background: var(--purple-key); border-color: var(--purple-key); }
+    .feed-switch[aria-checked="true"]::after { transform: translateX(18px); }
+    .feed-switch:focus-visible { outline: none; box-shadow: var(--focus-ring); }
     /* ── Footer ───────────────────────────────────── */
     .footer {
       margin-top: auto;
@@ -1310,33 +1365,24 @@
       background: var(--surface-soft);
       color: var(--purple-key-strong);
     }
-    .platform-card {
-      margin: 10px 0 14px;
-      padding: 12px 14px;
-      border: 1px dashed #b991e6;
-      border-radius: 14px;
-      background: var(--surface);
-    }
-    .platform-card-title {
+    .profile-notice {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 0 0 14px;
+      color: #594674;
       font-size: 13px;
-      font-weight: 800;
-      color: var(--text);
     }
-    .platform-card p {
-      margin-top: 4px;
+    .profile-notice button {
+      flex: none;
+      color: var(--purple-key-strong);
+      background: transparent;
+      border: 0;
+      box-shadow: none;
+      padding: 6px 0;
       font-size: 12px;
-      color: var(--muted);
-      line-height: 1.4;
-    }
-    .platform-card button {
-      margin-top: 10px;
-      width: 100%;
-      padding: 8px 12px;
-      font-size: 13px;
-      font-weight: 800;
-      background: linear-gradient(180deg, #b315ef 0%, #930ccc 100%);
-      color: #fff;
-      border-color: #8d0fc3;
+      font-weight: 700;
     }
     .result-item,
     .saved-item {
@@ -1451,6 +1497,7 @@
             <div class="help-title">Quick fixes</div>
             <ul class="help-list">
               <li>Instagram: open the profile&rsquo;s Reels tab. TikTok: open the profile&rsquo;s Videos tab.</li>
+              <li>If a profile won&rsquo;t open, allow Outliers on the site from Chrome&rsquo;s Extensions menu.</li>
               <li>If the follower count doesn&rsquo;t load, scroll to the top of the profile. Min Views and All work without it.</li>
               <li>Change Show or Sort by after a scan; the results update without scanning again.</li>
               <li>If hidden videos remain after Reset, refresh the page.</li>
@@ -1661,6 +1708,18 @@
     <div id="saved-list" class="saved-list"></div>
   </div>
 
+  <div class="feed-overlay-row">
+    <span id="feed-overlay-label">Stats on Instagram videos</span>
+    <button id="feed-overlay-switch" class="feed-switch" type="button" role="switch" aria-checked="false" aria-labelledby="feed-overlay-label" aria-controls="feed-consent" disabled></button>
+  </div>
+  <dialog id="feed-consent" class="feed-consent" aria-labelledby="feed-consent-title" aria-describedby="feed-consent-description">
+    <h2 id="feed-consent-title">Turn on Instagram stats?</h2>
+    <p id="feed-consent-description">Outliers checks visible videos for 5× outliers. For missing counts, it sends video IDs or creator handles to Instagram using your signed-in session. This tab remembers handles and follower counts for up to 24 hours or until you turn stats off.</p>
+    <form method="dialog">
+      <button type="submit" value="cancel" autofocus>Cancel</button>
+      <button type="submit" value="enable">Turn on</button>
+    </form>
+  </dialog>
   <footer class="footer" aria-label="Footer">
     <div class="footer-text">Made by Rosty</div>
     <div class="footer-links" aria-label="Social links">
