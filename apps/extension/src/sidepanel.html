@@ -207,6 +207,7 @@
     }
     .stat-row {
       display: flex;
+      gap: 10px;
       justify-content: space-between;
       align-items: center;
       padding: 5px 0;
@@ -216,6 +217,8 @@
       color: #8e8e8e;
     }
     .stat-value {
+      text-align: right;
+      overflow-wrap: anywhere;
       font-size: 15px;
       font-weight: 700;
     }
@@ -1282,6 +1285,30 @@
     }
 
     /* ── 1.1: sort, metrics, platform ─────────────── */
+    #engagement-filters {
+      margin: 0 0 14px;
+      color: var(--purple-key-strong);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    #engagement-filters summary { cursor: pointer; }
+    .engagement-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .engagement-row label { flex: 1; min-width: 0; }
+    .engagement-row input {
+      width: 100%;
+      margin-top: 4px;
+      padding: 7px;
+      border: 1px solid #b991e6;
+      background: var(--surface-soft);
+      color: var(--text);
+      border-radius: 8px;
+    }
+    #scan-summary:not(:empty) { margin: 0 0 10px; color: var(--text); }
     #sort-area {
       margin-bottom: 14px;
     }
@@ -1508,7 +1535,7 @@
 
     <div id="scan-limit-area">
       <div class="control-head">
-        <label class="scan-limit-label" for="scan-limit-slider">Scan limit</label>
+        <label id="scan-limit-label" class="scan-limit-label" for="scan-limit-slider">Scan limit</label>
         <span id="scan-limit-value" class="value-pill">100 videos</span>
       </div>
       <div class="slider-wrap">
@@ -1567,12 +1594,23 @@
       </div>
     </div>
 
+    <details id="engagement-filters">
+      <summary id="engagement-summary">Engagement filters</summary>
+      <div class="engagement-row">
+        <label>Min likes<input id="min-likes" type="number" inputmode="numeric" min="0" step="1" placeholder="Any"></label>
+        <label>Min comments<input id="min-comments" type="number" inputmode="numeric" min="0" step="1" placeholder="Any"></label>
+        <button type="button" id="clear-engagement" class="sort-dir-btn">Clear</button>
+      </div>
+      <div class="stat-hint">A minimum excludes videos where that count is hidden or unavailable.</div>
+    </details>
+
     <div id="sort-area">
       <label class="filter-mode-label" for="sort-key-select">Sort by</label>
       <div class="sort-row">
         <select id="sort-key-select" class="sort-select" aria-label="Sort videos by"></select>
         <button id="sort-dir-btn" class="sort-dir-btn" type="button" aria-label="Highest first">↓ Highest</button>
       </div>
+      <div class="stat-hint" id="engagement-help" hidden></div>
     </div>
 
     <div class="controls">
@@ -1628,6 +1666,7 @@
           </div>
         </div>
       </div>
+      <div class="stat-hint" id="scan-summary" role="status"></div>
       <div class="results-list" id="results-list"></div>
     </div>
   </div>

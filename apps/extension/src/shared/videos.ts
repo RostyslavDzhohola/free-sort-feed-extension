@@ -149,6 +149,8 @@ export function selectVideos(
 ): OutliersEntry[] {
   const threshold = getThreshold(view.filterMode, followers, view.minViews);
   const list = videos.filter(function (v) {
+    if (view.minLikes && (!known(v.likes) || v.likes < view.minLikes)) return false;
+    if (view.minComments && (!known(v.comments) || v.comments < view.minComments)) return false;
     if (view.filterMode === "all") return true;
     if (threshold === null) return false;
     return known(v.views) && v.views >= threshold;
@@ -246,4 +248,12 @@ export function formatMetricPhrase(key: SortKey, value: number | null, likesHidd
     case "duration":
       return shown + " long";
   }
+}
+
+export function estimateMark(entry: OutliersEntry, key: SortKey): string {
+  const fields = entry.estimated;
+  if (!fields?.length) return "";
+  if (key === "engagement") return engagementRate(entry) === null ? "" : "≈";
+  if (key === "multiple") return fields.includes("views") ? "≈" : "";
+  return fields.some(field => field === key) ? "≈" : "";
 }

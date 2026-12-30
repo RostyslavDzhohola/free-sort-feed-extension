@@ -16,7 +16,7 @@ The side panel belongs to the tab you opened it on: it hides when you switch to 
 
 ## What Outliers can read
 
-Outliers reads only what the profile page already loaded. Counts come from the page's own data, so they're exact; if that data isn't there, it falls back to the rounded numbers on the tiles.
+Outliers reads only what the profile page already loaded. Outliers prefers exact counts from the page. When it expands a rounded tile count like 1.2M, it marks the value and derived metrics with ≈. The last column of each CSV, `estimated_fields`, lists the rounded inputs separated by a pipe. A blank field on older Library items means the source was never recorded.
 
 | | Instagram Reels | TikTok videos |
 |---|---|---|
@@ -77,6 +77,7 @@ pnpm build:extension
    - **5× Outliers** (default): views ≥ followers × 5
    - **Min Views**: views ≥ a number you choose (1,000 to 1,000,000, log-scale slider)
    - **All**: every scanned video
+   - Optionally open **Engagement filters** and enter minimum likes or comments. Both apply alongside Show. Missing counts only exclude videos when a minimum requires that count.
 5. Pick **Sort by** and its direction: Views, Likes, Comments, Engagement rate, Views ÷ followers; on TikTok also Shares, Saves, Post date and Length
 6. Click **Run Outliers Scan**. Progress and partial results stream in while it scrolls; **Stop** finalizes from what was collected so far
 7. Change **Show** or **Sort by** at any time. The panel list and the page grid update at once, without a rescan
@@ -86,7 +87,9 @@ pnpm build:extension
 11. **Library** keeps saved videos across sessions, with their metrics, and exports them as CSV
 12. **Reset** clears the scan and reloads the tab
 
-The 5× filter needs the follower count; Min Views and All work without it.
+The 5× filter needs the follower count. Min Views and All work without it. The panel remembers your filters and sort order on this device. **Next scan limit** applies to the next run. A scan that stops loading may cover only part of a profile.
+
+Engagement rate divides likes plus comments by views and includes available TikTok shares and saves in the numerator. It requires likes, comments and at least one view. The panel shows a percentage and CSV stores the fraction.
 
 ## Development Workflow
 

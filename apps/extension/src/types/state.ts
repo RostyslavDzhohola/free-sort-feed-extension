@@ -17,7 +17,14 @@ export type SortKey =
 export type SortDir = "desc" | "asc";
 
 /** How the scanned videos are filtered and ordered. Changing it never needs a rescan. */
-export interface ViewSettings {
+export interface EngagementFilters {
+  minLikes?: number;
+  minComments?: number;
+}
+
+export type StopReason = "limit" | "stopped" | "stalled" | "safety" | "site";
+
+export interface ViewSettings extends EngagementFilters {
   filterMode: FilterMode;
   minViews: number;
   sortKey: SortKey;
@@ -46,6 +53,8 @@ export interface OutliersEntry {
   postedAt?: number | null;
   durationSec?: number | null;
   likesHidden?: boolean;
+  /** Counts expanded from abbreviated tile text, cleared when exact data arrives. */
+  estimated?: Array<"views" | "likes" | "comments">;
 }
 
 export interface SavedReel extends OutliersEntry {
@@ -54,7 +63,10 @@ export interface SavedReel extends OutliersEntry {
 }
 
 /** Persisted tab state stored on window.__outliers_state (JSON-serializable). */
-export interface OutliersState {
+export interface OutliersState extends EngagementFilters {
+  readableViews?: number;
+  missingEngagement?: number;
+  stopReason?: StopReason;
   status: "idle" | "scanning" | "done" | "error";
   phase: "scanning" | "analyzing" | "rendered";
   /** Absent on states from 1.0.x pages. */
@@ -77,6 +89,7 @@ export interface OutliersState {
 
 /** A finished scan, kept per tab and profile so coming back to the profile brings it back. */
 export interface ScanSnapshot {
+  stopReason?: StopReason;
   platform: Platform;
   handle: string;
   followers: number | null;
