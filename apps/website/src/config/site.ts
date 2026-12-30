@@ -1,4 +1,4 @@
-import { DATAFAST, PROMO_VIDEO, RELEASE_1_1, SITE_INDEXABLE } from "../../site.config.mjs";
+import { DATAFAST, PROMO_VIDEO, RELEASE_1_1, RELEASE_1_3, SITE_INDEXABLE } from "../../site.config.mjs";
 import type { IconId } from "../components/icons";
 
 export const site = {
@@ -19,6 +19,8 @@ export const site = {
   /** Outliers 1.1 copy and promo video, off until 1.1 is live in the store. See site.config.mjs. */
   release11: RELEASE_1_1,
   promoVideo: RELEASE_1_1 ? PROMO_VIDEO : null,
+  /** The Prompt button, off until 1.3 is live in the store. See site.config.mjs. */
+  release13: RELEASE_1_3,
 } as const;
 
 /** A footer icon link. `href: null` hides the link, e.g. while a URL is pending. */

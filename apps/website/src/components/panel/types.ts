@@ -49,6 +49,7 @@ export const PANEL_HOOKS = {
   emptyDetail: "data-panel-empty-detail",
   csv: "data-panel-csv", // <button>
   copy: "data-panel-copy", // <button>
+  prompt: "data-panel-prompt", // <button>, only with RELEASE_1_3
 } as const;
 
 /** What the panel shows before the first scan. */

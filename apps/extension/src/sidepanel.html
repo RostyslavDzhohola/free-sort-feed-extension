@@ -314,6 +314,7 @@
     }
     .results-headline {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
@@ -463,11 +464,12 @@
       cursor: pointer;
     }
     #export-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    /* The four tools stay on one row; when the title needs the width, the row moves under it. */
     .results-tools {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      flex-wrap: wrap;
+      margin-left: auto;
       justify-content: flex-end;
     }
     .results-tool-btn {
@@ -480,6 +482,8 @@
       font-size: 12px;
       font-weight: 700;
       cursor: pointer;
+      white-space: nowrap;
+      flex: none;
     }
     .results-tool-btn:hover {
       background: #f8fafc;
@@ -520,6 +524,14 @@
       left: auto;
       right: 0;
       transform: translateY(2px);
+    }
+    .results-tool-btn.tooltip-left[data-tooltip]::after {
+      left: 0;
+      transform: translateY(2px);
+    }
+    .results-tool-btn.tooltip-left[data-tooltip]:hover::after,
+    .results-tool-btn.tooltip-left[data-tooltip]:focus-visible::after {
+      transform: translateY(0);
     }
     .results-tool-btn.tooltip-right[data-tooltip]:hover::after,
     .results-tool-btn.tooltip-right[data-tooltip]:focus-visible::after {
@@ -1536,7 +1548,7 @@
           <div class="results-tools">
             <button
               id="export-btn"
-              class="results-tool-btn"
+              class="results-tool-btn tooltip-left"
               type="button"
               disabled
               aria-label="Download CSV"
@@ -1558,6 +1570,14 @@
               aria-label="Copy outliers"
               data-tooltip="Copy the list below as plain text for external review or coaching."
             >Copy</button>
+            <button
+              id="prompt-outliers-btn"
+              class="results-tool-btn tooltip-right"
+              type="button"
+              disabled
+              aria-label="Copy a prompt for your AI agent"
+              data-tooltip="Copy a ready-made prompt with the list inside. Paste it into ChatGPT, Claude or any AI agent to find the best video and the format that wins."
+            >Prompt</button>
           </div>
         </div>
       </div>
