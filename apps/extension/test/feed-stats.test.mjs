@@ -34,20 +34,33 @@ test("feedVerdict flags 5× and more as an outlier", async () => {
   assert.deepEqual(feedVerdict(1_000, 0), { multiple: null, isOutlier: false });
 });
 
-test("follower cache: found counts last a day, misses an hour; prune keeps the newest", async () => {
-  const { isFresh, pruneFollowerCache, FOLLOWER_TTL_MS, FOLLOWER_MISS_TTL_MS } = await load();
-  const now = 10_000_000_000;
-  assert.equal(isFresh({ followers: 5, at: now - FOLLOWER_TTL_MS + 1 }, now), true);
-  assert.equal(isFresh({ followers: 5, at: now - FOLLOWER_TTL_MS }, now), false);
-  assert.equal(isFresh({ followers: null, at: now - FOLLOWER_MISS_TTL_MS + 1 }, now), true);
-  assert.equal(isFresh({ followers: null, at: now - FOLLOWER_MISS_TTL_MS }, now), false);
-  assert.equal(isFresh(undefined, now), false);
-  const pruned = pruneFollowerCache(
-    { a: { followers: 1, at: now - 3 }, b: { followers: 2, at: now - 1 }, c: { followers: 3, at: now - 2 }, old: { followers: 4, at: 0 } },
-    now,
-    2
-  );
-  assert.deepEqual(Object.keys(pruned).sort(), ["b", "c"]);
+test("the tab reuses matching counts for a day and misses for an hour, then prunes both", async () => {
+  const { FollowerCache, FOLLOWER_TTL_MS, FOLLOWER_MISS_TTL_MS } = await load();
+  const cache = new FollowerCache();
+  cache.remember("creator", { followers: 1200000, roundingUnit: 100000 }, 0);
+  cache.remember("miss", null, 0);
+  assert.equal(cache.get("miss", FOLLOWER_MISS_TTL_MS - 1).followers, null);
+  assert.equal(cache.get("miss", FOLLOWER_MISS_TTL_MS), undefined);
+  cache.prune(FOLLOWER_MISS_TTL_MS);
+  assert.equal(cache.get("miss", 0), undefined);
+  assert.equal(cache.get("creator", FOLLOWER_TTL_MS - 1).roundingUnit, 100000);
+  assert.equal(cache.get("creator", FOLLOWER_TTL_MS), undefined);
+  cache.prune(FOLLOWER_TTL_MS);
+  assert.equal(cache.get("creator", 0), undefined);
+});
+
+test("the tab evicts the oldest lookup and clears all counts on disable", async () => {
+  const { FollowerCache } = await load();
+  const cache = new FollowerCache(2);
+  cache.remember("a", { followers: 1 }, 0);
+  cache.remember("b", { followers: 2 }, 1);
+  cache.remember("a", { followers: 3 }, 2);
+  cache.remember("c", null, 3);
+  assert.equal(cache.get("a", 4).followers, 3);
+  assert.equal(cache.get("b", 4), undefined);
+  cache.clear();
+  assert.equal(cache.get("a", 4), undefined);
+  assert.equal(cache.get("c", 4), undefined);
 });
 
 test("profile metadata must identify the creator and an unambiguous follower count", async () => {
@@ -86,13 +99,12 @@ test("media fallback checks video identity and skips hidden counts", async () =>
   assert.equal(retryDelay(null, 0), LOOKUP_BACKOFF_MS);
 });
 
-test("mergeFollowerCache keeps the newer lookup per creator", async () => {
-  const { mergeFollowerCache } = await load();
-  const merged = mergeFollowerCache(
-    { alice: { followers: 1, at: 10 }, bob: { followers: 2, at: 30 } },
-    { bob: { followers: 3, at: 20 }, carol: { followers: 4, at: 5 }, alice: { followers: 9, at: 11 } }
-  );
-  assert.deepEqual(merged, { alice: { followers: 9, at: 11 }, bob: { followers: 2, at: 30 }, carol: { followers: 4, at: 5 } });
+test("Retry-After caps both seconds and HTTP dates at 24 hours", async () => {
+  const { retryDelay } = await loadModule("src/shared/feed-lookups.ts");
+  const day = 86_400_000;
+  assert.equal(retryDelay("31536000", 0), day);
+  assert.equal(retryDelay("9".repeat(400), 0), day);
+  assert.equal(retryDelay(new Date(day * 365).toUTCString(), 0), day);
 });
 
 test.after(async () => {

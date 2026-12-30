@@ -70,8 +70,9 @@ export async function profileMetadata(response: Response, handle: string): Promi
 
 export const LOOKUP_GAP_MS = 1500;
 export const LOOKUP_BACKOFF_MS = 10 * 60 * 1000;
+export const MAX_BACKOFF_MS = 24 * 60 * 60 * 1000;
 
 export function retryDelay(header: string | null, now: number): number {
   const delay = header && /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header ?? "") - now;
-  return Number.isFinite(delay) ? Math.max(LOOKUP_BACKOFF_MS, delay) : LOOKUP_BACKOFF_MS;
+  return Number.isNaN(delay) ? LOOKUP_BACKOFF_MS : Math.min(MAX_BACKOFF_MS, Math.max(LOOKUP_BACKOFF_MS, delay));
 }

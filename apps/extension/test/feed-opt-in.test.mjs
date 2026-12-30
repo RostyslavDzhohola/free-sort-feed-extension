@@ -8,9 +8,9 @@ const bundle = await build({ entryPoints: ["src/feed-overlay.ts"], bundle: true,
 const key = "outliers_feed_overlay";
 
 // Exercise the bundled content script, including its initial asynchronous preference read.
-function start(preference, cache = {}, missingViews = false) {
+function start(preference, storage = {}, missingViews = false) {
   let change;
-  const state = { bridges: 0, reads: 0, requests: [], saves: [], interval: null };
+  const state = { bridges: 0, reads: 0, requests: [], now: Date.now(), interval: null };
   const document = new EventTarget();
   const video = {
     getBoundingClientRect: () => ({ left: 0, top: 0, right: 400, bottom: 600, width: 400 }),
@@ -28,13 +28,13 @@ function start(preference, cache = {}, missingViews = false) {
     },
   });
   runInNewContext(bundle.outputFiles[0].text, {
-    document, AbortController, CustomEvent,
+    document, AbortController, CustomEvent, Date: { now: () => state.now, parse: Date.parse },
     window: {
       location: { pathname: "/reels/Example/" }, innerWidth: 600, innerHeight: 800,
       addEventListener() {}, removeEventListener() {},
       setInterval(fn) { state.interval = fn; return 1; },
       clearInterval() { state.interval = null; },
-      setTimeout(fn, delay) { if (delay === 2000) state.saves.push(fn); return 2; },
+      setTimeout() { return 2; },
       clearTimeout() {},
     },
     requestAnimationFrame: () => 1, cancelAnimationFrame() {},
@@ -48,12 +48,13 @@ function start(preference, cache = {}, missingViews = false) {
       local: {
         async get(k) {
           if (preference === null) throw new Error("unavailable");
-          return k === key ? preference : cache;
+          return k === key ? preference : storage;
         },
-        async set(data) { Object.assign(cache, data); },
+        async set(data) { Object.assign(storage, data); },
       },
     } },
   });
+  state.backoff = value => change({ outliers_feed_backoff: { newValue: value } }, "local");
   state.set = value => change({ [key]: { newValue: value } }, "local");
   return state;
 }
@@ -80,10 +81,9 @@ test("feed access requires an explicit true, including after storage errors or r
   sweep();
   assert.equal(state.reads, 1);
   assert.equal(state.requests.length, 1);
-  assert.deepEqual(state.saves, []);
 });
 
-test("turning off wins over late startup and cache reads", async () => {
+test("turning off wins over late startup and backoff reads", async () => {
   for (const waitForPreference of [true, false]) {
     const pending = Promise.withResolvers();
     const state = waitForPreference ? start(pending.promise) : start({ [key]: true }, pending.promise);
@@ -108,7 +108,7 @@ test("a media 429 also pauses creator lookups across tabs and re-enabling", asyn
   const feed = start({ [key]: true }, saved, true);
   await setImmediate();
   assert.match(feed.requests[0].url, /media\/12345\/info/);
-  const now = Date.now();
+  const now = feed.now;
   feed.requests[0].resolve({ ok: false, status: 429, headers: new Headers({ "retry-after": "1200" }) });
   await setImmediate();
   assert.ok(saved.outliers_feed_backoff >= now + 1200000);
@@ -120,6 +120,67 @@ test("a media 429 also pauses creator lookups across tabs and re-enabling", asyn
   other.interval();
   assert.equal(feed.requests.length, 1);
   assert.equal(other.requests.length, 0);
+});
+
+test("oversized deadlines are bounded on 429, startup and storage events", async () => {
+  const day = 86_400_000;
+  for (const source of ["response", "startup", "event"]) {
+    const saved = source === "startup" ? { outliers_feed_backoff: Date.now() + 365 * day } : {};
+    const feed = start({ [key]: true }, saved);
+    await setImmediate();
+    if (source === "response") {
+      feed.requests[0].resolve({ ok: false, status: 429, headers: new Headers({ "retry-after": "31536000" }) });
+    } else if (source === "event") {
+      feed.backoff(feed.now + 365 * day);
+      feed.requests[0].resolve({ ok: false, status: 429, headers: new Headers({ "retry-after": "600" }) });
+    }
+    await setImmediate();
+    assert.equal(saved.outliers_feed_backoff, feed.now + day);
+    const count = source === "startup" ? 0 : 1;
+    feed.now += day - 1;
+    feed.interval();
+    assert.equal(feed.requests.length, count);
+    feed.now++;
+    feed.interval();
+    assert.equal(feed.requests.length, count + 1);
+  }
+});
+
+test("creator lookups stay in tab memory and are discarded on switch-off", async () => {
+  const saved = {};
+  const feed = start({ [key]: true }, saved);
+  await setImmediate();
+  feed.requests[0].resolve({ ok: false, status: 404 });
+  await setImmediate();
+  feed.now += 3000;
+  feed.interval();
+  assert.equal(feed.requests.length, 1);
+  assert.deepEqual(saved, {});
+  feed.set(false);
+  feed.set(true);
+  await setImmediate();
+  assert.equal(feed.requests.length, 2);
+  assert.deepEqual(saved, {});
+});
+
+test("upgrading removes both old follower caches without touching consent, backoff or saved videos", async () => {
+  const worker = await build({
+    entryPoints: ["src/background.ts"], bundle: true, write: false, define: { __OUTLIERS_WATCH__: "false" },
+  });
+  const storage = {
+    outliers_follower_cache: { creator: {} }, outliers_follower_cache_v2: { creator: {} },
+    [key]: true, outliers_feed_backoff: 123, outliers_saved_reels: ["saved"],
+  };
+  let installed;
+  const event = { addListener() {} };
+  runInNewContext(worker.outputFiles[0].text, { chrome: {
+    sidePanel: { async setPanelBehavior() {} }, action: { onClicked: event }, tabs: { onRemoved: event },
+    runtime: { onInstalled: { addListener(fn) { installed = fn; } }, onMessage: event, onConnect: event },
+    storage: { local: { async remove(keys) { for (const k of keys) delete storage[k]; } } },
+  } });
+  installed({ reason: "update" });
+  await setImmediate();
+  assert.deepEqual(storage, { [key]: true, outliers_feed_backoff: 123, outliers_saved_reels: ["saved"] });
 });
 
 test("a linked Reel waits for a conflicting URL and works on the plain Reels route", async () => {

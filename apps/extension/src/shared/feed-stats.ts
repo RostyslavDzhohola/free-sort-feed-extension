@@ -30,48 +30,40 @@ export function feedVerdict(views: number | null, followers: number | null, roun
   return { multiple, isOutlier: views >= OUTLIER_MULTIPLIER * (followers + roundingUnit) };
 }
 
-/** A looked-up follower count, or null when the lookup found no profile. */
-export interface FollowerCacheEntry extends ProfileCount {
-  at: number;
-}
-
 export const FOLLOWER_TTL_MS = 24 * 60 * 60 * 1000;
-/** A failed lookup is tried again sooner than a found one. */
 export const FOLLOWER_MISS_TTL_MS = 60 * 60 * 1000;
-export const FOLLOWER_CACHE_MAX = 3000;
 
-export function isFresh(entry: FollowerCacheEntry | undefined, now: number): entry is FollowerCacheEntry {
-  if (!entry || typeof entry.at !== "number") return false;
-  const ttl = entry.followers == null ? FOLLOWER_MISS_TTL_MS : FOLLOWER_TTL_MS;
-  return now - entry.at < ttl;
-}
+/** Only this document can reuse a lookup. No creator data goes into extension storage. */
+export class FollowerCache {
+  private readonly entries = new Map<string, ProfileCount & { expiresAt: number }>();
+  private nextExpiry = Infinity;
 
-/** Drops stale entries, then the oldest past the cap. */
-export function pruneFollowerCache(
-  cache: Record<string, FollowerCacheEntry>,
-  now: number,
-  max = FOLLOWER_CACHE_MAX
-): Record<string, FollowerCacheEntry> {
-  const kept = Object.entries(cache)
-    .filter(function ([, e]) {
-      return isFresh(e, now);
-    })
-    .sort(function (a, b) {
-      return b[1].at - a[1].at;
-    })
-    .slice(0, max);
-  return Object.fromEntries(kept);
-}
+  constructor(private readonly max = 3000) {}
 
-/** Both caches in one, the newer lookup winning for a creator in both. */
-export function mergeFollowerCache(
-  a: Record<string, FollowerCacheEntry>,
-  b: Record<string, FollowerCacheEntry>
-): Record<string, FollowerCacheEntry> {
-  const out: Record<string, FollowerCacheEntry> = { ...a };
-  for (const [key, entry] of Object.entries(b)) {
-    const have = out[key];
-    if (!have || !(have.at >= entry.at)) out[key] = entry;
+  get(handle: string, now: number): ProfileCount | undefined {
+    const entry = this.entries.get(handle);
+    return entry && now < entry.expiresAt ? entry : undefined;
   }
-  return out;
+
+  remember(handle: string, count: ProfileCount | null, now: number): void {
+    const expiresAt = now + (count?.followers == null ? FOLLOWER_MISS_TTL_MS : FOLLOWER_TTL_MS);
+    this.entries.delete(handle);
+    if (this.entries.size >= this.max) this.entries.delete(this.entries.keys().next().value!);
+    this.entries.set(handle, { followers: null, ...count, expiresAt });
+    this.nextExpiry = Math.min(this.nextExpiry, expiresAt);
+  }
+
+  prune(now: number): void {
+    if (now < this.nextExpiry) return;
+    this.nextExpiry = Infinity;
+    for (const [key, entry] of this.entries) {
+      if (entry.expiresAt <= now) this.entries.delete(key);
+      else this.nextExpiry = Math.min(this.nextExpiry, entry.expiresAt);
+    }
+  }
+
+  clear(): void {
+    this.entries.clear();
+    this.nextExpiry = Infinity;
+  }
 }

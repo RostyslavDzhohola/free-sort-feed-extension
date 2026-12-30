@@ -9,6 +9,11 @@ import type { OutliersMessage } from "./types/state";
 
 declare const __OUTLIERS_WATCH__: boolean;
 
+// Remove both persistent follower caches left by earlier unpacked overlay builds.
+chrome.runtime.onInstalled.addListener(function () {
+  void chrome.storage.local.remove(["outliers_follower_cache", "outliers_follower_cache_v2"]);
+});
+
 // Icon clicks reach onClicked below instead of opening one panel for the whole window.
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(function (err) {
   console.warn("[outliers] could not set the side panel behavior:", err);

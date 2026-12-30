@@ -3,17 +3,9 @@
 // Views come from the page's own data (feed-bridge.ts). Followers come from the page when it has
 // them. Missing counts use bounded media and profile lookups while the video is visible.
 import { START_FEED_BRIDGE, STOP_FEED_BRIDGE, requestFeedMedia, type FeedMedia } from "./shared/feed-protocol";
-import {
-  feedVerdict,
-  feedViewsLabel,
-  isFresh,
-  mediaCode,
-  mergeFollowerCache,
-  pruneFollowerCache,
-  type FollowerCacheEntry,
-} from "./shared/feed-stats";
-import { LOOKUP_GAP_MS, LOOKUP_BACKOFF_MS, mediaViews, profileMetadata, retryDelay, type ProfileCount } from "./shared/feed-lookups";
-import { FEED_BACKOFF_KEY, FEED_OVERLAY_KEY, FOLLOWER_CACHE_KEY } from "./shared/storage-keys";
+import { FollowerCache, feedVerdict, feedViewsLabel, mediaCode } from "./shared/feed-stats";
+import { LOOKUP_GAP_MS, LOOKUP_BACKOFF_MS, MAX_BACKOFF_MS, mediaViews, profileMetadata, retryDelay, type ProfileCount } from "./shared/feed-lookups";
+import { FEED_BACKOFF_KEY, FEED_OVERLAY_KEY } from "./shared/storage-keys";
 import { videoIdentity, visibleVideo } from "./shared/feed-video";
 import { formatCount, formatMultiple, OUTLIER_MULTIPLIER } from "./shared/videos";
 
@@ -57,11 +49,10 @@ function init(): void {
   const media = new Map<string, FeedMedia>();
   // Keep video IDs and their results only in this tab. A null result also prevents repeated misses.
   const checkedViews = new Map<string, number | "hidden" | null>();
-  let followerCache: Record<string, FollowerCacheEntry> = {};
+  const followerCache = new FollowerCache();
   let lookup: AbortController | null = null;
   let nextLookupAt = 0;
   let backoffUntil = 0;
-  let saveTimer: number | null = null;
   let frame: number | null = null;
   // The video each badge belongs to, and that video's post.
   const placed: Array<{ video: HTMLVideoElement; code: string; inArticle: boolean }> = [];
@@ -94,34 +85,19 @@ function init(): void {
   function followersFor(m: FeedMedia): ProfileCount | undefined {
     if (m.followers != null) return { followers: m.followers };
     if (!m.username || !/^[a-z0-9._]{1,30}$/i.test(m.username)) return { followers: null };
-    const entry = followerCache[m.username.toLowerCase()];
-    return isFresh(entry, Date.now()) ? entry : undefined;
+    return followerCache.get(m.username.toLowerCase(), Date.now());
   }
 
-  // Every Instagram tab keeps its own copy; saves merge with what other tabs stored, newer wins.
-  function adoptCache(incoming: Record<string, FollowerCacheEntry>): Record<string, FollowerCacheEntry> {
-    followerCache = pruneFollowerCache(mergeFollowerCache(followerCache, incoming), Date.now());
-    return followerCache;
-  }
-
-  function remember(key: string, count: ProfileCount | null): void {
-    followerCache[key] = { followers: null, ...count, at: Date.now() };
-    if (saveTimer != null) return;
-    const session = generation;
-    saveTimer = window.setTimeout(function () {
-      saveTimer = null;
-      chrome.storage.local.get(FOLLOWER_CACHE_KEY).then(function (stored) {
-        if (!enabled || session !== generation) return;
-        const theirs = stored[FOLLOWER_CACHE_KEY] as Record<string, FollowerCacheEntry> | undefined;
-        return chrome.storage.local.set({ [FOLLOWER_CACHE_KEY]: adoptCache(theirs && typeof theirs === "object" ? theirs : {}) });
-      }).catch(function () {
-        // Non-fatal: the count is looked up again next time.
-      });
-    }, 2000);
+  function adoptBackoff(until: unknown): void {
+    if (typeof until !== "number" || !Number.isFinite(until)) return;
+    const cap = Date.now() + MAX_BACKOFF_MS;
+    backoffUntil = Math.max(backoffUntil, Math.min(until, cap));
+    // Repair legacy deadlines once so reopening a tab cannot renew an oversized wait.
+    if (until > cap) void chrome.storage.local.set({ [FEED_BACKOFF_KEY]: cap }).catch(() => {});
   }
 
   function pauseLookups(delay: number): void {
-    backoffUntil = Math.max(backoffUntil, Date.now() + delay);
+    backoffUntil = Math.max(backoffUntil, Date.now() + Math.min(delay, MAX_BACKOFF_MS));
     void chrome.storage.local.set({ [FEED_BACKOFF_KEY]: backoffUntil }).catch(() => {});
   }
 
@@ -158,7 +134,7 @@ function init(): void {
       } else if (handle) {
         const result = await profileMetadata(res, handle);
         if (signal.aborted) return;
-        remember(handle, result);
+        followerCache.remember(handle, result, Date.now());
       }
     } catch {
       if (!signal.aborted) pauseLookups(LOOKUP_BACKOFF_MS);
@@ -256,7 +232,9 @@ function init(): void {
 
   // ── Finding videos ──────────────────────────────────────────────────────
   function sweep(): void {
-    if (!enabled || document.hidden) return;
+    if (!enabled) return;
+    followerCache.prune(Date.now());
+    if (document.hidden) return;
     const urlCode = mediaCode(window.location.pathname);
     const videos = Array.from(document.querySelectorAll("video"));
     const bounds = videos.map(visibleVideo);
@@ -270,16 +248,19 @@ function init(): void {
       }
     });
     placed.length = 0;
-    const want: string[] = [];
+    const visible = new Set<string>();
     videos.forEach(function (video, i) {
       if (!bounds[i]) return;
       const hit = videoIdentity(video, urlCode, largest);
       if (!hit) return;
       placed.push({ video, code: hit.code, inArticle: hit.inArticle });
-      want.push(hit.code);
+      visible.add(hit.code);
     });
-    if (want.length > 0) {
-      const codes = Array.from(new Set(want));
+    for (const code of media.keys()) {
+      if (!visible.has(code)) media.delete(code);
+    }
+    if (visible.size > 0) {
+      const codes = Array.from(visible);
       const fresh = requestFeedMedia(ensureLayer().host, codes);
       for (const code of codes) {
         const m = fresh[code];
@@ -293,7 +274,6 @@ function init(): void {
       const m = media.get(placed[i]!.code);
       if (!m || (!m.isVideo && m.views == null)) placed.splice(i, 1);
     }
-    if (media.size > 500) media.clear();
     schedulePaint();
   }
 
@@ -307,24 +287,21 @@ function init(): void {
       lookup?.abort();
       lookup = null;
       if (sweepTimer != null) window.clearInterval(sweepTimer);
-      if (saveTimer != null) window.clearTimeout(saveTimer);
       if (frame != null) cancelAnimationFrame(frame);
-      sweepTimer = saveTimer = frame = null;
+      sweepTimer = frame = null;
       window.removeEventListener("scroll", schedulePaint, true);
       window.removeEventListener("resize", schedulePaint);
       media.clear();
       checkedViews.clear();
-      followerCache = {};
+      followerCache.clear();
       clearAll();
       return;
     }
 
-    chrome.storage.local.get([FOLLOWER_CACHE_KEY, FEED_BACKOFF_KEY]).then(function (stored) {
-      if (typeof stored[FEED_BACKOFF_KEY] === "number") backoffUntil = Math.max(backoffUntil, stored[FEED_BACKOFF_KEY]);
-      const cached = stored[FOLLOWER_CACHE_KEY] as Record<string, FollowerCacheEntry> | undefined;
-      if (session === generation && cached && typeof cached === "object") adoptCache(cached);
+    chrome.storage.local.get(FEED_BACKOFF_KEY).then(function (stored) {
+      if (session === generation) adoptBackoff(stored[FEED_BACKOFF_KEY]);
     }).catch(function () {
-      // A missing cache does not change the user's explicit preference.
+      // Storage may be unavailable while the tab is closing.
     }).then(async function () {
       if (session !== generation || !enabled) return;
       const ready = await chrome.runtime.sendMessage({ type: START_FEED_BRIDGE });
@@ -343,13 +320,7 @@ function init(): void {
   chrome.storage.onChanged.addListener(function (changes, area) {
     if (area !== "local") return;
     if (FEED_OVERLAY_KEY in changes) applyEnabled(changes[FEED_OVERLAY_KEY]!.newValue === true);
-    const until = changes[FEED_BACKOFF_KEY]?.newValue;
-    if (typeof until === "number") backoffUntil = Math.max(backoffUntil, until);
-    const saved = changes[FOLLOWER_CACHE_KEY]?.newValue as Record<string, FollowerCacheEntry> | undefined;
-    if (enabled && saved && typeof saved === "object") {
-      adoptCache(saved);
-      schedulePaint();
-    }
+    if (enabled) adoptBackoff(changes[FEED_BACKOFF_KEY]?.newValue);
   });
   chrome.storage.local.get(FEED_OVERLAY_KEY).then(function (stored) {
     // A change event can arrive before this initial read returns.
