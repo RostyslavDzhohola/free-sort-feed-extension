@@ -1,6 +1,7 @@
 // The feed overlay's pure rules: which post a link points at, how a video compares with its
 // creator's followers, and how long a looked-up follower count stays good.
-import { OUTLIER_MULTIPLIER } from "./videos";
+import type { ProfileCount } from "./feed-lookups";
+import { formatCount, OUTLIER_MULTIPLIER } from "./videos";
 
 /** Instagram media shortcode in a post, reel or viewer path; null for audio pages and others. */
 export function mediaCode(path: string): string | null {
@@ -9,23 +10,28 @@ export function mediaCode(path: string): string | null {
   return m[1]!;
 }
 
+/** Absence in this page's response is not evidence that the creator hid the count. */
+export function feedViewsLabel(views: number | null, hidden: boolean): string {
+  if (views != null) return formatCount(views) + " views";
+  return hidden ? "Views hidden" : "Views unavailable";
+}
+
 export interface FeedVerdict {
   /** Views ÷ followers, or null when either is unknown. */
   multiple: number | null;
   isOutlier: boolean;
 }
 
-export function feedVerdict(views: number | null, followers: number | null): FeedVerdict {
+export function feedVerdict(views: number | null, followers: number | null, roundingUnit = 0): FeedVerdict {
   if (views == null || !Number.isFinite(views) || followers == null || !(followers > 0)) {
     return { multiple: null, isOutlier: false };
   }
   const multiple = views / followers;
-  return { multiple, isOutlier: multiple >= OUTLIER_MULTIPLIER };
+  return { multiple, isOutlier: views >= OUTLIER_MULTIPLIER * (followers + roundingUnit) };
 }
 
 /** A looked-up follower count, or null when the lookup found no profile. */
-export interface FollowerCacheEntry {
-  followers: number | null;
+export interface FollowerCacheEntry extends ProfileCount {
   at: number;
 }
 
@@ -68,12 +74,4 @@ export function mergeFollowerCache(
     if (!have || !(have.at >= entry.at)) out[key] = entry;
   }
   return out;
-}
-
-/** Follower count in Instagram's web_profile_info response, or null. */
-export function followersFromProfileInfo(json: unknown): number | null {
-  const user = (json as { data?: { user?: { edge_followed_by?: { count?: unknown }; follower_count?: unknown } } } | null)?.data?.user;
-  if (!user) return null;
-  const raw = user.edge_followed_by?.count ?? user.follower_count;
-  return typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? raw : null;
 }

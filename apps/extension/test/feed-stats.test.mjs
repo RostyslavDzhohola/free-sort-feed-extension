@@ -17,6 +17,14 @@ test("mediaCode reads post, reel and viewer paths, not audio pages", async () =>
   assert.equal(mediaCode("/sabrina_ramonov/"), null);
 });
 
+test("a missing view count is only called hidden with an explicit flag", async () => {
+  const { feedViewsLabel } = await load();
+  assert.equal(feedViewsLabel(null, false), "Views unavailable");
+  assert.equal(feedViewsLabel(null, true), "Views hidden");
+  assert.equal(feedViewsLabel(0, false), "0 views");
+  assert.equal(feedViewsLabel(12500, false), "12.5K views");
+});
+
 test("feedVerdict flags 5× and more as an outlier", async () => {
   const { feedVerdict } = await load();
   assert.deepEqual(feedVerdict(50_000, 10_000), { multiple: 5, isOutlier: true });
@@ -42,12 +50,40 @@ test("follower cache: found counts last a day, misses an hour; prune keeps the n
   assert.deepEqual(Object.keys(pruned).sort(), ["b", "c"]);
 });
 
-test("followersFromProfileInfo reads web_profile_info", async () => {
-  const { followersFromProfileInfo } = await load();
-  assert.equal(followersFromProfileInfo({ data: { user: { edge_followed_by: { count: 1114 } } } }), 1114);
-  assert.equal(followersFromProfileInfo({ data: { user: { follower_count: 7 } } }), 7);
-  assert.equal(followersFromProfileInfo({ data: { user: null } }), null);
-  assert.equal(followersFromProfileInfo(null), null);
+test("profile metadata must identify the creator and an unambiguous follower count", async () => {
+  const { profileCount, profileMetadata } = await loadModule("src/shared/feed-lookups.ts");
+  const owner = "Someone (@Example)";
+  assert.deepEqual(profileCount("10,000 Followers, 40 Following", "example", owner), { followers: 10000 });
+  assert.deepEqual(profileCount("12 345 abonnés", "example", owner), { followers: 12345 });
+  assert.deepEqual(profileCount("1,2 M seguidores", "example", owner), { followers: 1200000, roundingUnit: 100000 });
+  assert.deepEqual(profileCount("1.2M Followers - " + owner, "example"), { followers: 1200000, roundingUnit: 100000 });
+  assert.equal(profileCount("12.34 Followers", "example", owner), null);
+  assert.equal(profileCount("5 Following, 2 Posts", "example", owner), null);
+  assert.equal(profileCount("15 Followers", "another", owner), null);
+  assert.equal(profileCount("15 Followers", "example"), null);
+  assert.equal(await profileMetadata({ ok: false, status: 404 }, "example"), null);
+  assert.equal(await profileMetadata({ ok: true, redirected: true, body: {} }, "example"), null);
+  assert.equal(await profileMetadata({ ok: true, url: "https://www.instagram.com/another/", body: {} }, "example"), null);
+});
+
+test("rounded follower counts cannot earn a definitive tag near the boundary", async () => {
+  const { feedVerdict } = await load();
+  assert.deepEqual(feedVerdict(6000000, 1200000, 100000), { multiple: 5, isOutlier: false });
+  assert.equal(feedVerdict(6500000, 1200000, 100000).isOutlier, true);
+  assert.equal(feedVerdict(6000000, 1200000).isOutlier, true);
+});
+
+test("media fallback checks video identity and skips hidden counts", async () => {
+  const { mediaViews, retryDelay, LOOKUP_BACKOFF_MS } = await loadModule("src/shared/feed-lookups.ts");
+  const read = data => mediaViews({ items: [{ code: "abc", pk: "123", play_count: 456, ...data }] }, "abc", "123");
+  assert.equal(read({}), 456);
+  assert.equal(read({ play_count: null, ig_play_count: 789 }), 789);
+  assert.equal(read({ code: "xyz" }), null);
+  assert.equal(read({ pk: "124" }), null);
+  assert.equal(read({ like_and_view_counts_disabled: true }), null);
+  assert.equal(retryDelay("1200", 0), 1200000);
+  assert.equal(retryDelay(new Date(1500000).toUTCString(), 0), 1500000);
+  assert.equal(retryDelay(null, 0), LOOKUP_BACKOFF_MS);
 });
 
 test("mergeFollowerCache keeps the newer lookup per creator", async () => {

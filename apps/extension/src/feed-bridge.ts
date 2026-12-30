@@ -48,10 +48,11 @@ function readFeedMedia(codes: string[]): FeedMediaMap {
       id = index.get(code);
     }
     const record = id ? source.get(id) : null;
-    if (!record) continue;
+    if (!record || record.code !== code) continue;
     const user = linkedRecord(source, record.user) ?? linkedRecord(source, record.owner);
     const followedBy = user ? linkedRecord(source, user.edge_followed_by) : null;
     out[code] = {
+      pk: record.pk != null && /^\d+$/.test(String(record.pk)) ? String(record.pk) : null,
       views: toCount(record.play_count) ?? toCount(record.ig_play_count) ?? toCount(record.view_count),
       username: user && typeof user.username === "string" ? user.username : null,
       followers: user ? (toCount(user.follower_count) ?? (followedBy ? toCount(followedBy.count) : null)) : null,

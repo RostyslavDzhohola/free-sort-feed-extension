@@ -8,7 +8,7 @@ const bundle = await build({ entryPoints: ["src/feed-overlay.ts"], bundle: true,
 const key = "outliers_feed_overlay";
 
 // Exercise the bundled content script, including its initial asynchronous preference read.
-function start(preference, cache = {}) {
+function start(preference, cache = {}, missingViews = false) {
   let change;
   const state = { reads: 0, requests: [], saves: [], interval: null };
   const document = new EventTarget();
@@ -22,7 +22,7 @@ function start(preference, cache = {}) {
     attachShadow: () => ({ append() {} }),
     remove() {},
     dispatchEvent() {
-      const data = { Example: { isVideo: true, views: 1250, username: "creator", followers: null } };
+      const data = { Example: { isVideo: true, pk: "12345", views: missingViews ? null : 1250, username: "creator", followers: null } };
       document.dispatchEvent(new CustomEvent("outliers:feed-response", { detail: JSON.stringify(data) }));
     },
   });
@@ -33,7 +33,7 @@ function start(preference, cache = {}) {
       addEventListener() {}, removeEventListener() {},
       setInterval(fn) { state.interval = fn; return 1; },
       clearInterval() { state.interval = null; },
-      setTimeout(fn) { state.saves.push(fn); return 2; },
+      setTimeout(fn, delay) { if (delay === 2000) state.saves.push(fn); return 2; },
       clearTimeout() {},
     },
     requestAnimationFrame: () => 1, cancelAnimationFrame() {},
@@ -44,7 +44,13 @@ function start(preference, cache = {}) {
     },
     chrome: { storage: {
       onChanged: { addListener(fn) { change = fn; } },
-      local: { async get(k) { if (preference === null) throw new Error("unavailable"); return k === key ? preference : cache; } },
+      local: {
+        async get(k) {
+          if (preference === null) throw new Error("unavailable");
+          return k === key ? preference : cache;
+        },
+        async set(data) { Object.assign(cache, data); },
+      },
     } },
   });
   state.set = value => change({ [key]: { newValue: value } }, "local");
@@ -92,4 +98,23 @@ test("turning off wins over late startup and cache reads", async () => {
     state.set(false);
     assert.equal(state.requests[0].signal.aborted, true);
   }
+});
+
+test("a media 429 also pauses creator lookups across tabs and re-enabling", async () => {
+  const saved = {};
+  const feed = start({ [key]: true }, saved, true);
+  await setImmediate();
+  assert.match(feed.requests[0].url, /media\/12345\/info/);
+  const now = Date.now();
+  feed.requests[0].resolve({ ok: false, status: 429, headers: new Headers({ "retry-after": "1200" }) });
+  await setImmediate();
+  assert.ok(saved.outliers_feed_backoff >= now + 1200000);
+  feed.set(false);
+  feed.set(true);
+  const other = start({ [key]: true }, saved);
+  await setImmediate();
+  feed.interval();
+  other.interval();
+  assert.equal(feed.requests.length, 1);
+  assert.equal(other.requests.length, 0);
 });

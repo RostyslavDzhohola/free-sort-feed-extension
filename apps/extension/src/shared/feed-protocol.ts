@@ -7,6 +7,7 @@ export const FEED_RESPONSE_EVENT = "outliers:feed-response";
 
 /** What the page holds for one post. */
 export interface FeedMedia {
+  pk: string | null;
   views: number | null;
   username: string | null;
   /** Present only when the page already loaded the creator's profile (a hover card, say). */

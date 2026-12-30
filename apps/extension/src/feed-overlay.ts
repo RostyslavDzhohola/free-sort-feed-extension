@@ -1,18 +1,19 @@
 // Opt-in Instagram overlay: a small badge on each video in the feed, the Reels tab and reel
 // pages with its views, the creator's followers, views ÷ followers, and OUTLIER at 5× or more.
 // Views come from the page's own data (feed-bridge.ts). Followers come from the page when it has
-// them, otherwise from one profile lookup per creator, kept for a day.
+// them. Missing counts use bounded media and profile lookups while the video is visible.
 import { requestFeedMedia, type FeedMedia } from "./shared/feed-protocol";
 import {
   feedVerdict,
-  followersFromProfileInfo,
+  feedViewsLabel,
   isFresh,
   mediaCode,
   mergeFollowerCache,
   pruneFollowerCache,
   type FollowerCacheEntry,
 } from "./shared/feed-stats";
-import { FEED_OVERLAY_KEY, FOLLOWER_CACHE_KEY } from "./shared/storage-keys";
+import { LOOKUP_GAP_MS, LOOKUP_BACKOFF_MS, mediaViews, profileMetadata, retryDelay, type ProfileCount } from "./shared/feed-lookups";
+import { FEED_BACKOFF_KEY, FEED_OVERLAY_KEY, FOLLOWER_CACHE_KEY } from "./shared/storage-keys";
 import { formatCount, formatMultiple } from "./shared/videos";
 
 declare global {
@@ -22,8 +23,7 @@ declare global {
 }
 
 const SWEEP_MS = 700;
-const LOOKUP_GAP_MS = 1500;
-const LOOKUP_BACKOFF_MS = 10 * 60 * 1000;
+const LOOKUP_TIMEOUT_MS = 12_000;
 const MIN_VIDEO_WIDTH = 160;
 // Instagram's own web app id, sent by instagram.com with every API call.
 const IG_APP_ID = "936619743392459";
@@ -55,9 +55,12 @@ function init(): void {
   let layer: HTMLElement | null = null;
   const badges = new Map<HTMLVideoElement, HTMLElement>();
   const media = new Map<string, FeedMedia>();
+  // Keep video IDs and their results only in this tab. A null result also prevents repeated misses.
+  const checkedViews = new Map<string, number | null>();
   let followerCache: Record<string, FollowerCacheEntry> = {};
   let lookup: AbortController | null = null;
   let nextLookupAt = 0;
+  let backoffUntil = 0;
   let saveTimer: number | null = null;
   let frame: number | null = null;
   // The video each badge belongs to, and that video's post.
@@ -118,12 +121,11 @@ function init(): void {
     return w > 0 && h > 0 ? w * h : 0;
   }
 
-  // ── Follower lookups ────────────────────────────────────────────────────
-  function followersFor(username: string | null, fromPage: number | null): number | null | undefined {
-    if (fromPage != null) return fromPage;
-    if (!username) return undefined;
-    const entry = followerCache[username.toLowerCase()];
-    return isFresh(entry, Date.now()) ? entry.followers : undefined;
+  function followersFor(m: FeedMedia): ProfileCount | undefined {
+    if (m.followers != null) return { followers: m.followers };
+    if (!m.username || !/^[a-z0-9._]{1,30}$/i.test(m.username)) return { followers: null };
+    const entry = followerCache[m.username.toLowerCase()];
+    return isFresh(entry, Date.now()) ? entry : undefined;
   }
 
   // Every Instagram tab keeps its own copy; saves merge with what other tabs stored, newer wins.
@@ -132,8 +134,8 @@ function init(): void {
     return followerCache;
   }
 
-  function remember(key: string, followers: number | null): void {
-    followerCache[key] = { followers, at: Date.now() };
+  function remember(key: string, count: ProfileCount | null): void {
+    followerCache[key] = { followers: null, ...count, at: Date.now() };
     if (saveTimer != null) return;
     const session = generation;
     saveTimer = window.setTimeout(function () {
@@ -148,33 +150,56 @@ function init(): void {
     }, 2000);
   }
 
-  // The next sweep retries only creators still visible. Never queue a browsing history.
-  async function lookupFollowers(username: string): Promise<void> {
-    if (!enabled || lookup || Date.now() < nextLookupAt) return;
-    const key = username.toLowerCase();
-    if (isFresh(followerCache[key], Date.now())) return;
+  function pauseLookups(delay: number): void {
+    backoffUntil = Math.max(backoffUntil, Date.now() + delay);
+    void chrome.storage.local.set({ [FEED_BACKOFF_KEY]: backoffUntil }).catch(() => {});
+  }
+
+  // One in-flight request and one cooldown for both routes. No queue of scrolled-past posts.
+  async function lookupMissing(code: string, m: FeedMedia): Promise<void> {
+    if (!enabled || document.hidden || lookup || Date.now() < Math.max(nextLookupAt, backoffUntil)) return;
+    const pk = m.pk && /^\d+$/.test(m.pk) ? m.pk : null;
+    const needsViews = m.views == null && !m.viewsHidden && pk && !checkedViews.has(code);
+    const handle = m.username?.toLowerCase();
+    if (!needsViews && (!handle || followersFor(m) !== undefined || handle === "." || handle === "..")) return;
     const controller = new AbortController();
     lookup = controller;
     const { signal } = controller;
+    const timeout = window.setTimeout(() => controller.abort(), LOOKUP_TIMEOUT_MS);
     try {
-      const res = await fetch("/api/v1/users/web_profile_info/?username=" + encodeURIComponent(key), {
+      const path = needsViews ? "/api/v1/media/" + pk + "/info/" : "/" + handle + "/";
+      const res = await fetch(path, {
         credentials: "include",
-        headers: { "x-ig-app-id": IG_APP_ID, "x-requested-with": "XMLHttpRequest" },
+        redirect: "manual",
+        cache: "no-store",
+        headers: needsViews ? { "x-ig-app-id": IG_APP_ID, "x-requested-with": "XMLHttpRequest" } : {},
         signal,
       });
+      if (signal.aborted) return;
       if (!res.ok && res.status !== 404) {
-        if (!signal.aborted) nextLookupAt = Date.now() + LOOKUP_BACKOFF_MS;
+        pauseLookups(retryDelay(res.headers.get("Retry-After"), Date.now()));
         return;
       }
-      const followers = res.status === 404 ? null : followersFromProfileInfo(await res.json());
-      if (signal.aborted) return;
-      remember(key, followers);
-      nextLookupAt = Date.now() + LOOKUP_GAP_MS;
-      schedulePaint();
+      if (needsViews && pk) {
+        const views = res.ok ? mediaViews(await res.json(), code, pk) : null;
+        if (signal.aborted) return;
+        if (checkedViews.size >= 500) checkedViews.delete(checkedViews.keys().next().value!);
+        checkedViews.set(code, views);
+      } else if (handle) {
+        const result = await profileMetadata(res, handle);
+        if (signal.aborted) return;
+        remember(handle, result);
+      }
     } catch {
-      if (!signal.aborted) nextLookupAt = Date.now() + LOOKUP_BACKOFF_MS;
+      if (!signal.aborted) pauseLookups(LOOKUP_BACKOFF_MS);
     } finally {
-      if (lookup === controller) lookup = null;
+      window.clearTimeout(timeout);
+      if (lookup === controller) {
+        if (signal.aborted) pauseLookups(LOOKUP_BACKOFF_MS);
+        lookup = null;
+        nextLookupAt = Date.now() + LOOKUP_GAP_MS;
+        schedulePaint();
+      }
     }
   }
 
@@ -186,18 +211,22 @@ function init(): void {
     return s;
   }
 
-  function fillBadge(badge: HTMLElement, m: FeedMedia): void {
-    const followers = followersFor(m.username, m.followers);
-    const verdict = feedVerdict(m.views, followers ?? null);
-    const parts: HTMLElement[] = [];
-    parts.push(span("", m.views != null ? formatCount(m.views) + " views" : "views hidden"));
+  function fillBadge(badge: HTMLElement, code: string, m: FeedMedia): void {
+    const profile = followersFor(m);
+    const views = m.views ?? (m.viewsHidden ? null : checkedViews.get(code) ?? null);
+    const followers = profile?.followers;
+    const verdict = feedVerdict(views, followers ?? null, profile?.roundingUnit);
+    const approx = profile?.roundingUnit ? "≈" : "";
+    const waiting = Date.now() >= backoffUntil;
+    const pendingViews = views == null && !m.viewsHidden && m.pk && !checkedViews.has(code) && waiting;
+    const parts: HTMLElement[] = [span("", pendingViews ? "… views" : feedViewsLabel(views, m.viewsHidden))];
     parts.push(span("sep", "·"));
-    if (followers === undefined) parts.push(span("dim", "… followers"));
-    else if (followers === null) parts.push(span("dim", "followers —"));
-    else parts.push(span("dim", formatCount(followers) + " followers"));
+    if (!profile && waiting) parts.push(span("dim", "… followers"));
+    else if (followers == null) parts.push(span("dim", "Followers unavailable"));
+    else parts.push(span("dim", approx + formatCount(followers) + " followers"));
     if (verdict.multiple != null) {
       parts.push(span("sep", "·"));
-      parts.push(span("", formatMultiple(verdict.multiple)));
+      parts.push(span("", approx + formatMultiple(verdict.multiple)));
     }
     if (verdict.isOutlier) parts.push(span("tag", "OUTLIER"));
     badge.replaceChildren(...parts);
@@ -232,7 +261,7 @@ function init(): void {
         root.appendChild(badge);
         badges.set(p.video, badge);
       }
-      fillBadge(badge, m);
+      fillBadge(badge, p.code, m);
       position(badge, p.video, p.inArticle);
       keep.add(p.video);
     }
@@ -280,7 +309,7 @@ function init(): void {
         const m = fresh[code];
         if (!m) continue;
         media.set(code, m);
-        if ((m.isVideo || m.views != null) && m.followers == null && m.username) void lookupFollowers(m.username);
+        if (m.isVideo || m.views != null) void lookupMissing(code, m);
       }
     }
     // Photos have no views to compare; leave them alone.
@@ -307,12 +336,14 @@ function init(): void {
       window.removeEventListener("scroll", schedulePaint, true);
       window.removeEventListener("resize", schedulePaint);
       media.clear();
+      checkedViews.clear();
       followerCache = {};
       clearAll();
       return;
     }
 
-    chrome.storage.local.get(FOLLOWER_CACHE_KEY).then(function (stored) {
+    chrome.storage.local.get([FOLLOWER_CACHE_KEY, FEED_BACKOFF_KEY]).then(function (stored) {
+      if (typeof stored[FEED_BACKOFF_KEY] === "number") backoffUntil = Math.max(backoffUntil, stored[FEED_BACKOFF_KEY]);
       const cached = stored[FOLLOWER_CACHE_KEY] as Record<string, FollowerCacheEntry> | undefined;
       if (session === generation && cached && typeof cached === "object") adoptCache(cached);
     }).catch(function () {
@@ -329,6 +360,8 @@ function init(): void {
   chrome.storage.onChanged.addListener(function (changes, area) {
     if (area !== "local") return;
     if (FEED_OVERLAY_KEY in changes) applyEnabled(changes[FEED_OVERLAY_KEY]!.newValue === true);
+    const until = changes[FEED_BACKOFF_KEY]?.newValue;
+    if (typeof until === "number") backoffUntil = Math.max(backoffUntil, until);
     const saved = changes[FOLLOWER_CACHE_KEY]?.newValue as Record<string, FollowerCacheEntry> | undefined;
     if (enabled && saved && typeof saved === "object") {
       adoptCache(saved);

@@ -53,4 +53,7 @@ export async function keepScan(tabId: number, kept: KeptScanLike): Promise<boole
 export const FEED_OVERLAY_KEY = "outliers_feed_overlay";
 
 /** chrome.storage.local: looked-up follower counts by lowercase username (FollowerCacheEntry). */
-export const FOLLOWER_CACHE_KEY = "outliers_follower_cache";
+export const FOLLOWER_CACHE_KEY = "outliers_follower_cache_v2";
+
+/** chrome.storage.local: do not ask Instagram again before this timestamp in any tab. */
+export const FEED_BACKOFF_KEY = "outliers_feed_backoff";
