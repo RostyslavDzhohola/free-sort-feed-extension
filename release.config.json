@@ -11,6 +11,8 @@
     "background.js",
     "injected.js",
     "page-bridge.js",
+    "feed-bridge.js",
+    "feed-overlay.js",
     "sidepanel.js",
     "icons/icon16.png",
     "icons/icon48.png",

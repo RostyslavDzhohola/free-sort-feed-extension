@@ -16,7 +16,7 @@ The side panel belongs to the tab you opened it on: it hides when you switch to 
 
 ## What Outliers can read
 
-Outliers reads only what the profile page already loaded. Outliers prefers exact counts from the page. When it expands a rounded tile count like 1.2M, it marks the value and derived metrics with ≈. The last column of each CSV, `estimated_fields`, lists the rounded inputs separated by a pipe. A blank field on older Library items means the source was never recorded.
+Profile scans read what the page has loaded. Outliers prefers exact counts from the page. When it expands a rounded tile count like 1.2M, it marks the value and derived metrics with ≈. The last column of each CSV, `estimated_fields`, lists the rounded inputs separated by a pipe. A blank field on older Library items means the source was never recorded.
 
 | | Instagram Reels | TikTok videos |
 |---|---|---|
@@ -186,7 +186,7 @@ esbuild.mjs             — Build script
 - **No frameworks**: vanilla TypeScript, zero runtime dependencies
 - **Manifest V3** with minimal permissions (`scripting`, `sidePanel`, `storage`), Instagram host access, and TikTok as an **optional** host permission requested only when you turn it on
 - **Chrome Side Panel** for persistent controls + results
-- **100% local**: no data leaves the browser
+- **Local analysis** with no Outliers server
 
 ### Where the numbers come from
 
@@ -198,12 +198,13 @@ The scanner runs in the extension's isolated world, where it can talk to the sid
 
 ## Privacy
 
-- No data is collected, stored remotely, or transmitted
-- All processing happens locally in your browser tab
-- No remote servers, no analytics, no tracking
-- Outliers only runs on a page when you open the side panel there; it reads Instagram, and TikTok once you allow it
-- Saved videos stay in `chrome.storage.local` on your device
-- Finished scans are kept in `chrome.storage.session` (in memory) until you press Reset or close the tab, so they come back when you return to a profile
+- The extension analyzes videos locally. It has no analytics, tracking or developer server.
+- Profile scans read the Instagram or authorized TikTok page. Cover images load from the platforms.
+- **Stats on Instagram videos** is off by default. When enabled, it reads visible feed videos and Reels even with the panel closed. To fill missing counts, it can send a video ID for views or a creator handle for profile metadata to Instagram over HTTPS using your existing session.
+- `chrome.storage.local` holds your Library, review reminders, video stats setting and retry time. The overlay keeps video IDs, handles and lookup results in the current document’s memory until reload, tab close or switch-off. The overlay can reuse follower counts for up to 24 hours. If no follower count is available, it remembers that result for up to one hour. Video view lookups, including missing results, can stay in memory for the life of the page.
+- Scan preferences stay in extension `localStorage`. The `outliers_view_v2` entry holds Show, the sort key and direction, and the minimum views, likes and comments.
+- Copy and Prompt write to the clipboard on request. Outliers does not send data to an AI service.
+- Scans and Library entries record which counts are estimates. Finished scans include the stop reason and are kept in `chrome.storage.session` (in memory) until you press Reset or close the tab, so they come back when you return to a profile
 
 ## Limitations
 

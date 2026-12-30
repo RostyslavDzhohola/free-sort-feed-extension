@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Outliers",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "description": "Find outlier videos on Instagram and TikTok. Sort any profile by views, likes, comments and more. Free, with the code on GitHub.",
   "permissions": [
     "scripting",
