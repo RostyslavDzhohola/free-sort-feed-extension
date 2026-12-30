@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { setImmediate } from "node:timers/promises";
+import { build } from "esbuild";
+
+const bundle = await build({ entryPoints: ["src/feed-overlay.ts"], bundle: true, write: false });
+const key = "outliers_feed_overlay";
+
+// Exercise the bundled content script, including its initial asynchronous preference read.
+function start(preference, cache = {}) {
+  let change;
+  const state = { reads: 0, requests: [], saves: [], interval: null };
+  const document = new EventTarget();
+  const video = {
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 400, bottom: 600, width: 400 }),
+    closest: () => null,
+  };
+  document.querySelectorAll = () => { state.reads++; return [video]; };
+  document.documentElement = { appendChild() {} };
+  document.createElement = () => ({
+    attachShadow: () => ({ append() {} }),
+    remove() {},
+    dispatchEvent() {
+      const data = { Example: { isVideo: true, views: 1250, username: "creator", followers: null } };
+      document.dispatchEvent(new CustomEvent("outliers:feed-response", { detail: JSON.stringify(data) }));
+    },
+  });
+  runInNewContext(bundle.outputFiles[0].text, {
+    document, AbortController, CustomEvent,
+    window: {
+      location: { pathname: "/reels/Example/" }, innerWidth: 600, innerHeight: 800,
+      addEventListener() {}, removeEventListener() {},
+      setInterval(fn) { state.interval = fn; return 1; },
+      clearInterval() { state.interval = null; },
+      setTimeout(fn) { state.saves.push(fn); return 2; },
+      clearTimeout() {},
+    },
+    requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+    fetch(url, options) {
+      const pending = Promise.withResolvers();
+      state.requests.push({ ...pending, signal: options.signal, url });
+      return pending.promise;
+    },
+    chrome: { storage: {
+      onChanged: { addListener(fn) { change = fn; } },
+      local: { async get(k) { if (preference === null) throw new Error("unavailable"); return k === key ? preference : cache; } },
+    } },
+  });
+  state.set = value => change({ [key]: { newValue: value } }, "local");
+  return state;
+}
+
+test("feed access requires an explicit true, including after storage errors or removal", async () => {
+  for (const preference of [{}, { [key]: false }, { [key]: "true" }, null]) {
+    const state = start(preference);
+    await setImmediate();
+    assert.equal(state.interval, null);
+    assert.equal(state.reads, 0);
+    assert.equal(state.requests.length, 0);
+  }
+  const state = start({ [key]: true });
+  await setImmediate();
+  assert.equal(state.reads, 1);
+  assert.equal(state.requests.length, 1);
+  const sweep = state.interval;
+  state.set(undefined);
+  assert.equal(state.interval, null);
+  assert.equal(state.requests[0].signal.aborted, true);
+  state.requests[0].resolve({ ok: true, json: async () => ({ data: { user: { follower_count: 50 } } }) });
+  await setImmediate();
+  sweep();
+  assert.equal(state.reads, 1);
+  assert.equal(state.requests.length, 1);
+  assert.deepEqual(state.saves, []);
+});
+
+test("turning off wins over late startup and cache reads", async () => {
+  for (const waitForPreference of [true, false]) {
+    const pending = Promise.withResolvers();
+    const state = waitForPreference ? start(pending.promise) : start({ [key]: true }, pending.promise);
+    await setImmediate();
+    state.set(false);
+    pending.resolve({ [key]: true });
+    await setImmediate();
+    assert.equal(state.reads, 0);
+    assert.equal(state.requests.length, 0);
+    assert.equal(state.interval, null);
+    state.set(true);
+    await setImmediate();
+    assert.equal(state.requests.length, 1);
+    state.set(false);
+    assert.equal(state.requests[0].signal.aborted, true);
+  }
+});

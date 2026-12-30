@@ -1252,7 +1252,7 @@ function buildTikTokCard(): HTMLElement {
   title.className = "platform-card-title";
   title.textContent = "Scan TikTok profiles too";
   const body = document.createElement("p");
-  body.textContent = "Outliers works on TikTok. Chrome will ask once to let it read tiktok.com; nothing leaves your browser.";
+  body.textContent = "Chrome will ask once to let Outliers read tiktok.com. TikTok scans run in your browser.";
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Turn on TikTok";
