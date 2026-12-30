@@ -6,10 +6,14 @@ export interface ProfileCount {
   roundingUnit?: number;
 }
 
-export function mediaViews(json: unknown, code: string, pk: string): number | null {
-  const item = (json as { items?: Record<string, unknown>[] } | null)?.items?.[0];
-  if (!item || item.code !== code || String(item.pk) !== pk || item.like_and_view_counts_disabled === true) return null;
+export function viewCount(item: Record<string, unknown>): number | null {
   return toCount(item.play_count) ?? toCount(item.ig_play_count) ?? toCount(item.view_count);
+}
+
+export function mediaViews(json: unknown, code: string, pk: string): number | "hidden" | null {
+  const item = (json as { items?: Record<string, unknown>[] } | null)?.items?.[0];
+  if (!item || item.code !== code || String(item.pk) !== pk) return null;
+  return item.like_and_view_counts_disabled === true ? "hidden" : viewCount(item);
 }
 
 // Parse only a leading count explicitly labeled as followers. Never infer it from a
@@ -44,12 +48,14 @@ export async function profileMetadata(response: Response, handle: string): Promi
   let html = "";
   let remaining = 256 * 1024;
   try {
+    const hasDescription = /<meta\s[^>]*["']og:description["'][^>]*>/i;
+    const hasTitle = /<meta\s[^>]*["']og:title["'][^>]*>/i;
     while (remaining > 0) {
       const { done, value } = await reader.read();
       if (done) break;
       html += decoder.decode(value.subarray(0, remaining), { stream: true });
       remaining -= value.byteLength;
-      if (/<\/head\s*>|<meta\s[^>]*["']og:description["'][^>]*>/i.test(html)) break;
+      if (/<\/head\s*>/i.test(html) || (hasDescription.test(html) && hasTitle.test(html))) break;
     }
   } finally {
     await reader.cancel().catch(() => {});

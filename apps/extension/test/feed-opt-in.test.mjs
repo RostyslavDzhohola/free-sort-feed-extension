@@ -10,11 +10,12 @@ const key = "outliers_feed_overlay";
 // Exercise the bundled content script, including its initial asynchronous preference read.
 function start(preference, cache = {}, missingViews = false) {
   let change;
-  const state = { reads: 0, requests: [], saves: [], interval: null };
+  const state = { bridges: 0, reads: 0, requests: [], saves: [], interval: null };
   const document = new EventTarget();
   const video = {
     getBoundingClientRect: () => ({ left: 0, top: 0, right: 400, bottom: 600, width: 400 }),
     closest: () => null,
+    checkVisibility: () => true,
   };
   document.querySelectorAll = () => { state.reads++; return [video]; };
   document.documentElement = { appendChild() {} };
@@ -42,7 +43,7 @@ function start(preference, cache = {}, missingViews = false) {
       state.requests.push({ ...pending, signal: options.signal, url });
       return pending.promise;
     },
-    chrome: { storage: {
+    chrome: { runtime: { async sendMessage() { state.bridges++; return true; } }, storage: {
       onChanged: { addListener(fn) { change = fn; } },
       local: {
         async get(k) {
@@ -62,6 +63,7 @@ test("feed access requires an explicit true, including after storage errors or r
     const state = start(preference);
     await setImmediate();
     assert.equal(state.interval, null);
+    assert.equal(state.bridges, 0);
     assert.equal(state.reads, 0);
     assert.equal(state.requests.length, 0);
   }
@@ -89,6 +91,7 @@ test("turning off wins over late startup and cache reads", async () => {
     state.set(false);
     pending.resolve({ [key]: true });
     await setImmediate();
+    assert.equal(state.bridges, 0);
     assert.equal(state.reads, 0);
     assert.equal(state.requests.length, 0);
     assert.equal(state.interval, null);
@@ -117,4 +120,34 @@ test("a media 429 also pauses creator lookups across tabs and re-enabling", asyn
   other.interval();
   assert.equal(feed.requests.length, 1);
   assert.equal(other.requests.length, 0);
+});
+
+test("a linked Reel waits for a conflicting URL and works on the plain Reels route", async () => {
+  const { videoIdentity } = await importFeedVideo();
+  const video = { closest: selector => selector === "a[href]" ? { getAttribute: () => "/reel/CodeB/" } : null };
+  assert.equal(videoIdentity(video, "CodeA", video), null);
+  assert.equal(videoIdentity(video, null, video)?.code, "CodeB");
+  assert.equal(videoIdentity(video, "CodeB", null), null);
+});
+
+async function importFeedVideo(globals = {}) {
+  const bundle = await build({ entryPoints: ["src/shared/feed-video.ts"], format: "cjs", bundle: true, write: false });
+  const module = { exports: {} };
+  runInNewContext(bundle.outputFiles[0].text, { module, ...globals });
+  return module.exports;
+}
+
+test("visibility and clipping filter videos before requests and placement", async () => {
+  const { visibleVideo } = await importFeedVideo({
+    window: { innerWidth: 700, innerHeight: 700 }, document: {}, getComputedStyle: () => ({ overflowX: "visible", overflowY: "hidden" }),
+  });
+  const video = {
+    getBoundingClientRect: () => ({ top: -70, bottom: 580, left: 40, right: 440 }),
+    checkVisibility: () => false,
+  };
+  assert.equal(visibleVideo(video), null);
+  video.checkVisibility = () => true;
+  assert.equal(visibleVideo(video).top, 0);
+  video.parentElement = { getBoundingClientRect: () => ({ top: 600, bottom: 640 }) };
+  assert.equal(visibleVideo(video), null);
 });

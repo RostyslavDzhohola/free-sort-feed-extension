@@ -80,7 +80,7 @@ test("media fallback checks video identity and skips hidden counts", async () =>
   assert.equal(read({ play_count: null, ig_play_count: 789 }), 789);
   assert.equal(read({ code: "xyz" }), null);
   assert.equal(read({ pk: "124" }), null);
-  assert.equal(read({ like_and_view_counts_disabled: true }), null);
+  assert.equal(read({ like_and_view_counts_disabled: true }), "hidden");
   assert.equal(retryDelay("1200", 0), 1200000);
   assert.equal(retryDelay(new Date(1500000).toUTCString(), 0), 1500000);
   assert.equal(retryDelay(null, 0), LOOKUP_BACKOFF_MS);

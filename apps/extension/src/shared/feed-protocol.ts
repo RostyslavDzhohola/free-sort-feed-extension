@@ -2,6 +2,8 @@
 // bridge (feed-bridge.ts), on synchronous DOM events like the scanner's bridge. Details
 // cross the world boundary as JSON strings.
 
+export const START_FEED_BRIDGE = "outliers:start-feed-bridge";
+export const STOP_FEED_BRIDGE = "outliers:stop-feed-bridge";
 export const FEED_REQUEST_EVENT = "outliers:feed-request";
 export const FEED_RESPONSE_EVENT = "outliers:feed-response";
 

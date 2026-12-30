@@ -3,7 +3,8 @@
 // The panel belongs to that tab: Chrome hides it on other tabs and shows it again on return.
 import { startHotReload } from "./hot-reload";
 import { CLOSE_PANEL_MESSAGE, panelPortTabId } from "./shared/panel-port";
-import { SCAN_SNAPSHOT_PREFIX, keepScan } from "./shared/storage-keys";
+import { START_FEED_BRIDGE } from "./shared/feed-protocol";
+import { FEED_OVERLAY_KEY, SCAN_SNAPSHOT_PREFIX, keepScan } from "./shared/storage-keys";
 import type { OutliersMessage } from "./types/state";
 
 declare const __OUTLIERS_WATCH__: boolean;
@@ -60,6 +61,25 @@ chrome.action.onClicked.addListener(function (tab) {
   chrome.sidePanel.open({ tabId: tab.id }).catch(function (err) {
     console.warn("[outliers] could not open the side panel:", err);
   });
+});
+
+// The page-world listener can see Instagram data. Install it only for an opted-in
+// top-level Instagram document, never the next page if the tab navigated meanwhile.
+chrome.runtime.onMessage.addListener(function (message, sender, respond) {
+  if (message?.type !== START_FEED_BRIDGE) return;
+  const tabId = sender.tab?.id;
+  const documentId = sender.documentId;
+  if (tabId == null || !documentId || sender.frameId !== 0 || !sender.url?.startsWith("https://www.instagram.com/")) return;
+  chrome.storage.local.get(FEED_OVERLAY_KEY).then(async function (stored) {
+    if (stored[FEED_OVERLAY_KEY] !== true) return false;
+    await chrome.scripting.executeScript({
+      target: { tabId, documentIds: [documentId] },
+      world: "MAIN",
+      files: ["feed-bridge.js"],
+    });
+    return true;
+  }).then(respond, () => respond(false));
+  return true;
 });
 
 // A scan that just finished on a tab, kept there for when the tab comes back to the profile.
