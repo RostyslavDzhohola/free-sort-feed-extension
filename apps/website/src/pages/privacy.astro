@@ -18,7 +18,7 @@ import { site } from "../config/site";
   <Fragment slot="heading">Privacy, in <em>plain words.</em></Fragment>
   <Fragment slot="lede">
     <p>Outliers is a Chrome extension that finds the videos that did best on a profile. It runs in the Instagram tab you're on, or, from version 1.1, a TikTok tab once you turn TikTok on. There's no Outliers server and no account. This page explains what it reads, what it keeps, and what it never does.</p>
-    <p class="doc-meta">Effective {site.privacyEffectiveDate}. Covers the Outliers Chrome extension (versions 1.0.8 through 1.3.0 and later versions until this page says otherwise) and this website.</p>
+    <p class="doc-meta">Effective {site.privacyEffectiveDate}. Covers the Outliers Chrome extension (versions 1.0.8 through 1.3.1 and later versions until this page says otherwise) and this website.</p>
   </Fragment>
 
   <DocSection numeral="I." title="What Outliers reads" id="reads">
@@ -30,7 +30,7 @@ import { site } from "../config/site";
       <li>From version 1.3, <b>Stats on Instagram videos</b> is off by default. If you turn it on in the side panel, Outliers automatically checks visible videos in your Instagram feed and Reels, even with the panel closed. It uses post identifiers, creator handles, views and follower counts to show how each video compares with its creator's audience. Turn the switch off to stop these checks.</li>
       <li>Outliers doesn't read your messages, passwords or Chrome browsing history.</li>
     </ul>
-    <p>With optional video stats enabled, Outliers can ask Instagram for missing counts over HTTPS using your existing Instagram session. It sends a video ID to check views or a creator handle to read follower counts from the profile page’s metadata. It keeps the video lookup results in tab memory only. Instagram can associate these lookups with your account and IP address. Outliers never sends Instagram your saved Library or scan report.</p>
+    <p>With optional video stats enabled, Outliers can ask Instagram for missing counts over HTTPS using your existing Instagram session. It sends a video ID to check views. If Instagram also returns a follower count for the same video and creator, Outliers can use it without another request. If the follower count is missing, Outliers can send the creator handle to Instagram to read the count from the profile page’s metadata. It keeps the video lookup results in tab memory only. Instagram can associate these lookups with your account and IP address. Outliers never sends Instagram your saved Library or scan report.</p>
     <p>Outliers also requests cover images. To show them in the side panel and on a Story card, it loads them from Instagram's or TikTok's own image servers, the same images the page already shows you. Like any image on the web, that request tells the image server which image is wanted and comes from your IP address. It carries none of your scan results, Library or settings.</p>
   </DocSection>
 

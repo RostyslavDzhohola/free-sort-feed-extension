@@ -12,7 +12,7 @@ export const site = {
   repoUrl: "https://github.com/RostyslavDzhohola/free-sort-feed-extension",
   contactEmail: "rosty.build@gmail.com",
   /** Shown on /privacy. Update when the policy changes or on launch day. */
-  privacyEffectiveDate: "December 30, 2026",
+  privacyEffectiveDate: "December 30, 2026 (revision 2)",
   indexable: SITE_INDEXABLE,
   /** DataFast analytics (cookieless), or false. See site.config.mjs. */
   analytics: DATAFAST,
