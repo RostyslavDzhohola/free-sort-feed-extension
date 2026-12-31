@@ -33,8 +33,8 @@ const bugReportHref = `mailto:${site.contactEmail}?subject=${encodeURIComponent(
   </DocSection>
 
   <DocSection numeral="IV." title="Report a bug" id="report">
-    <p>If your panel has <b>Report a bug</b>, choose your Chrome window to include the panel in a screenshot. Drag to circle the problem and describe what happened. Check for private details, then select <b>Copy &amp; open draft</b>. Paste the screenshot into your email and press Send. You can also cancel the screenshot picker to report with text alone.</p>
-    <p>If you’re writing from scratch, please include the following details.</p>
+    {site.bugReports && <p>If your panel has <b>Report a bug</b>, choose your Chrome window to include the panel in a screenshot. Drag to circle the problem and describe what happened. Check for private details, then select <b>Copy &amp; open draft</b>. Paste the screenshot into your email and press Send. You can also cancel the screenshot picker to report with text alone.</p>}
+    <p>Please include these details in your email.</p>
     <ol class="doc-steps">
       <li>Your Chrome version (Settings → About Chrome).</li>
       <li>Your Outliers version, shown at <code>chrome://extensions</code>.</li>

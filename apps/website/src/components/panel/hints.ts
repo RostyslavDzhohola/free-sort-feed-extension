@@ -1,5 +1,6 @@
-// The five annotations on the demo panel, shown on hover/focus. They describe the 1.1 side panel
-// (v1.1.1, the store version); copy rules are in DESIGN-SPEC §2.
+// The five annotations on the demo panel, shown on hover/focus. They describe the 1.3 side panel
+// (v1.3.1, the store version); copy rules are in DESIGN-SPEC §2.
+import { site } from "../../config/site";
 import type { PanelHint } from "./types";
 
 export const panelHints: PanelHint[] = [
@@ -11,21 +12,22 @@ export const panelHints: PanelHint[] = [
   {
     zone: 2,
     title: "Scan limit",
-    body: "Choose how far it scrolls, from a quick look at recent Reels to <i>All</i>. The scan stops at exactly that many, and Stop ranks what's been collected. A new limit applies to the next scan, after Reset.",
+    body: "Choose how far it scrolls, from a quick look at recent Reels to <i>All</i>. The replay ends at the limit or the last captured Reel. Stop ranks what’s loaded. A new limit applies to the next scan, after Reset.",
   },
   {
     zone: 3,
     title: "Show and Sort by",
-    body: "Show 5× Outliers, the Reels over a Min Views bar, or All of them, and sort highest or lowest first. Both apply at once, even mid-scan, without scanning again. The extension also sorts by likes, comments and engagement rate (and on TikTok, shares, saves, post date and length); this snapshot holds views only.",
+    body: "All removes the view threshold. Minimum likes and comments still apply. This snapshot only has views, so any positive minimum excludes every Reel. Press Clear to bring them back.",
   },
   {
     zone: 4,
     title: "Results",
-    body: "Each Reel with the number it's sorted by up front, then its views and multiple of followers. The page shows the same list as a grid of cards. In the extension, each row can also be saved to your Library.",
+    body: "The summary shows why the scan stopped. The ≈ symbol marks a rounded count. The page shows the same list as a grid of cards. In the extension, each row can also be saved to your Library.",
   },
   {
     zone: 5,
     title: "Export & copy",
-    body: "Download the list as a CSV with every metric for Sheets or Excel, or copy it as a plain-text report. The extension's Share button also makes a story card and copies a caption or the top 5 links.",
+    body: "CSV flags estimated counts. Copy puts the ranked report on your clipboard."
+      + (site.release13 ? " Prompt adds a research question to paste into your chosen tool." : ""),
   },
 ];

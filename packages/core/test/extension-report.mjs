@@ -8,7 +8,7 @@ import { transformSync } from "esbuild";
 import { loadTs } from "./load-ts.mjs";
 import { extractStoreRelease } from "./store-release.mjs";
 
-const FUNCTION_NAMES = ["getThresholdLabel", "formatScanLimitValue", "formatOutlierLine", "describeView", "buildOutliersPlainText"];
+const FUNCTION_NAMES = ["getThresholdLabel", "formatScanLimitValue", "formatOutlierLine", "describeView", "reportHandle", "buildOutliersPlainText"];
 
 export async function loadExtensionReport() {
   const release = extractStoreRelease();

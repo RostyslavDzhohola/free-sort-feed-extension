@@ -1,8 +1,9 @@
-// Side panel wording, ported from apps/extension/src/sidepanel.ts and shared/platform.ts (v1.1.1).
+// Side panel wording, ported from apps/extension/src/sidepanel.ts and shared/platform.ts (v1.3.1).
 // In the extension these read the panel's globals (the current platform and profile); here they take
 // them as arguments. test/report.test.mjs lifts the originals out of the release and compares outputs.
 import type { FilterMode, OutliersEntry, Platform, SortDir, SortKey } from "./types";
 import {
+  estimateMark,
   formatExact,
   formatMetricPhrase,
   formatMultiple,
@@ -36,7 +37,7 @@ export function thresholdLabel(
 
 /** The scan-limit pill: "100 Reels", "All Reels" (formatScanLimitValue). */
 export function formatScanLimit(limit: number | null, platform: Platform | null = "instagram"): string {
-  const noun = platform === "tiktok" ? "videos" : platform === "instagram" ? "Reels" : "videos";
+  const noun = platform ? videoNoun(platform, limit !== 1) : limit === 1 ? "video" : "videos";
   return limit === null ? "All " + noun : formatExact(limit) + " " + noun;
 }
 
@@ -53,7 +54,7 @@ export interface ReportState {
 /** "#1 | 1.2K comments | 120K views | 4.5K likes | 12.4×", led by the metric the list is sorted by. */
 export function formatOutlierLine(reel: OutliersEntry, rank: number, state: ReportState): string {
   const sortKey = state.sortKey ?? "views";
-  const parts = ["#" + rank, formatMetricPhrase(sortKey, metricValue(reel, sortKey, state.followers), reel.likesHidden)];
+  const parts = ["#" + rank, estimateMark(reel, sortKey) + formatMetricPhrase(sortKey, metricValue(reel, sortKey, state.followers), reel.likesHidden)];
   const platform = reel.platform ?? "instagram";
   const others: SortKey[] = platform === "tiktok"
     ? ["views", "likes", "comments", "shares", "saves"]
@@ -62,10 +63,10 @@ export function formatOutlierLine(reel: OutliersEntry, rank: number, state: Repo
     const key = others[i]!;
     if (key === sortKey) continue;
     const value = metricValue(reel, key, state.followers);
-    if (value !== null) parts.push(formatMetricPhrase(key, value));
+    if (value !== null) parts.push(estimateMark(reel, key) + formatMetricPhrase(key, value));
   }
   const multiple = viewsMultiple(reel, state.followers);
-  if (multiple !== null && sortKey !== "multiple") parts.push(formatMultiple(multiple));
+  if (multiple !== null && sortKey !== "multiple") parts.push(estimateMark(reel, "multiple") + formatMultiple(multiple));
   return parts.join(" | ");
 }
 
@@ -95,7 +96,7 @@ export function buildOutliersPlainText(state: ReportState, handle: string | null
 /** The page grid's header line: "6 of 36 Reels • 3,295 views • sorted by views ↓" (injected.ts). */
 export function pageGridMeta(state: ReportState & { scannedCount: number }): string {
   const sortKey = state.sortKey ?? "views";
-  return state.outliers.length + " of " + state.scannedCount + " " + videoNoun(state.platform)
+  return state.outliers.length + " of " + state.scannedCount + " " + videoNoun(state.platform, state.scannedCount !== 1)
     + " • " + state.activeThresholdLabel
     + " • sorted by " + sortLabel(sortKey).toLowerCase() + (state.sortDir === "asc" ? " ↑" : " ↓");
 }

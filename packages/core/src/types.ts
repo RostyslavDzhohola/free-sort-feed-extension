@@ -1,4 +1,4 @@
-// Types copied from apps/extension/src/types/state.ts (v1.1.1), narrowed to what core uses.
+// Types copied from apps/extension/src/types/state.ts (v1.3.1), narrowed to what core uses.
 
 export type Platform = "instagram" | "tiktok";
 
@@ -22,6 +22,8 @@ export type SortDir = "desc" | "asc";
 export interface ViewSettings {
   filterMode: FilterMode;
   minViews: number;
+  minLikes?: number;
+  minComments?: number;
   sortKey: SortKey;
   sortDir: SortDir;
 }
@@ -44,6 +46,7 @@ export interface OutliersEntry {
   postedAt?: number | null;
   durationSec?: number | null;
   likesHidden?: boolean;
+  estimated?: Array<"views" | "likes" | "comments">;
 }
 
 export interface SavedReel extends OutliersEntry {

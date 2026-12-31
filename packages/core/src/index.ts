@@ -1,3 +1,4 @@
+export { engagementMinimum, filterLabel, scanSummary, type ScanSummaryState } from "./scan-summary";
 export { parseCount } from "./count";
 export type {
   Platform,
@@ -24,6 +25,7 @@ export {
   metricValue,
   getThreshold,
   selectVideos,
+  estimateMark,
   formatExact,
   formatCount,
   formatPercent,

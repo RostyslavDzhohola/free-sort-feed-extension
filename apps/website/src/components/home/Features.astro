@@ -49,14 +49,14 @@ const current: Feature[] = [
 // Outliers 1.1, checked against the store release v1.1.1 (apps/extension/src). Ships only when site.release11 is on.
 const release11: Feature[] = [
   {
-    kicker: "Sort · new in 1.1",
+    kicker: "Sort",
     title: "Sort by any metric",
     body: "Views, likes, comments, engagement rate or <b>views ÷ followers</b>, highest or lowest first. On TikTok, also shares, saves, post date and length.",
   },
   {
     kicker: "Show · default",
     title: "5× Outliers",
-    body: "Only the videos with <b>at least five times more views than the account has followers</b>: the ones that travelled far beyond their own audience.",
+    body: "See videos with <b>at least five views per follower</b>. For a creator with 2,000 followers, the bar is 10,000 views.",
   },
   {
     kicker: "Show",
@@ -64,24 +64,24 @@ const release11: Feature[] = [
     body: "Prefer one fixed bar? Set it <b>anywhere from 1,000 to 1,000,000 views</b> and use it on every profile. No follower count needed.",
   },
   {
-    kicker: "Show · new in 1.1",
+    kicker: "Show",
     title: "All",
-    body: "Press <b>All</b> under Show to skip the filter and list <b>every video you scanned</b>, sorted by the metric you pick.",
+    body: "Choose <b>All</b> to remove the view threshold. Minimum likes and comments still apply. Clear both to see every scanned video.",
   },
   {
-    kicker: "Results · new in 1.1",
+    kicker: "Results",
     title: "Change it, no rescan",
     body: "Switch <b>Show</b> or <b>Sort by</b> and the side panel's results update at once, even mid-scan. After the scan, so does the grid of cards on the profile. On Instagram, open a card and the Reel viewer's arrows step through the list in that order.",
   },
   {
-    kicker: "Platforms · new in 1.1",
+    kicker: "Platforms",
     title: "TikTok, too",
     body: "Run it on <code>tiktok.com/@handle</code> profiles as well as Instagram Reels, yours or anyone else's. TikTok access is optional: press <b>Turn on TikTok</b> once and Chrome asks for it.",
   },
   {
     kicker: "Scan",
-    title: "As deep as you like",
-    body: "Set a scan limit from 1 to All, and Outliers scrolls the profile's grid for you, stopping at exactly that many. <b>Stop</b> keeps what it has found so far.",
+    title: "See where the scan stopped",
+    body: "Set a limit or scan until the grid stops loading. The panel explains when a site error, a stall or a safety limit cuts a scan short. <b>Stop</b> keeps what you’ve found.",
   },
   {
     kicker: "Keep",
@@ -91,11 +91,29 @@ const release11: Feature[] = [
   {
     kicker: "Share",
     title: "Export, copy, share",
-    body: "Download a CSV with every metric for Sheets or Excel. Copy a caption or the top 5 links, or save a story card of the top 5.",
+    body: "Export the ranked list to CSV. The <b>estimated_fields</b> column flags rounded counts. Copy a caption or the top 5 links, or save a story card.",
   },
 ];
 
-const shown = site.release11 ? release11 : current;
+const release13: Feature[] = [
+  {
+    kicker: "Instagram · optional",
+    title: "Spot a breakout as you scroll",
+    body: "Turn on <b>Stats on Instagram videos</b> in the side panel. See views, followers and the ratio beside feed videos and Reels when there’s room. Stats are off by default.",
+  },
+  {
+    kicker: "Filters",
+    title: "Set a minimum response",
+    body: "Try <b>100 likes</b> and <b>10 comments</b>. Videos need both counts to qualify. Outliers remembers your filters and sort order for the next profile.",
+  },
+  {
+    kicker: "Results",
+    title: "Know which counts are missing",
+    body: "If the site hides a count you need, the panel tells you what it skipped. A <b>≈</b> next to a number means the site rounded it.",
+  },
+];
+
+const shown = site.release13 ? [...release13, ...release11] : site.release11 ? release11 : current;
 
 // The Prompt button (1.3): the prompt it copies, for a sample scan, up to the list. Shows only when site.release13 is on.
 const samplePrompt = buildAgentPrompt({ platform: "instagram", handle: null, followers: 12_400, shownCount: 9, scannedCount: 100, report: "" })
@@ -140,7 +158,7 @@ const samplePrompt = buildAgentPrompt({ platform: "instagram", handle: null, fol
             <p class="smallcaps">New in 1.3 · Prompt</p>
             <h3>Hand it to your AI agent.</h3>
             <p>
-              Press <b>Prompt</b> and paste it into ChatGPT, Claude or any AI agent. You get a ready-made prompt with the ranked list inside, every video's numbers and link, that asks <b>which video is best and which format wins</b>: the hook, length, topic and structure the top videos share, plus 3 ideas for your next ones.
+              Press <b>Prompt</b> to copy a research question, the ranked list and video links. Paste it into the AI tool you choose to compare formats and ask for three ideas. Outliers never sends your results to an AI service.
             </p>
           </div>
           <figure>

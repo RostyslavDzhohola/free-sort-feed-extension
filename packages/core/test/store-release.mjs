@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export const STORE_RELEASE = "v1.1.1";
+export const STORE_RELEASE = "v1.3.1";
 
 const repoRoot = new URL("../../../", import.meta.url);
 

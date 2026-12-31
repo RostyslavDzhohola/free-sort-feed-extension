@@ -36,9 +36,12 @@ export const RELEASE_1_1 = process.env.RELEASE_1_1 !== "false";
 
 /**
  * Outliers 1.3: the Prompt button (a ready-made AI agent prompt with the list inside) on the features list, the hero and the
- * demo panel. Off until 1.3 is live in the Chrome Web Store; RELEASE_1_3=true builds it for a preview.
+ * demo panel. Live since 1.3.1. Disable it for a build without Prompt.
  */
-export const RELEASE_1_3 = process.env.RELEASE_1_3 === "true";
+export const RELEASE_1_3 = RELEASE_1_1 && process.env.RELEASE_1_3 !== "false";
+
+// The screenshot reporter landed after v1.3.1. Keep its support and policy changes together.
+export const BUG_REPORTS = process.env.BUG_REPORTS === "true";
 
 /**
  * The 1.1 promo video in public/promo/. It ships, and shows at the top of Features, only with RELEASE_1_1:

@@ -1,4 +1,4 @@
-// Slider curves, ported from apps/extension/src/sidepanel.ts (unchanged from v1.0.7 through v1.1.1).
+// Slider curves, ported from apps/extension/src/sidepanel.ts (unchanged from v1.0.7 through v1.3.1).
 // test/sliders.test.mjs checks every slider position against a fixture extracted from that file.
 
 function clamp(value: number, min: number, max: number): number {

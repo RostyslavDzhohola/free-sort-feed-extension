@@ -1,6 +1,6 @@
 // HTML for Reel tiles and result rows. Shared by the server render and the demo island so both agree.
 // Values come from snapshot JSON, so everything interpolated is escaped.
-import { formatCount, formatExact, formatMetricPhrase, formatMultiple, metricValue, type SortKey } from "@outliers/core";
+import { estimateMark, type OutliersEntry, formatCount, formatExact, formatMetricPhrase, formatMultiple, metricValue, type SortKey } from "@outliers/core";
 import { coverStyle } from "../data/covers";
 import { initialsFor } from "../data/demo/initials";
 
@@ -8,6 +8,7 @@ export interface TileReel {
   url: string;
   views: number;
   viewsText?: string;
+  estimated?: OutliersEntry["estimated"];
   thumb: string | null;
 }
 
@@ -50,7 +51,8 @@ export function tileHtml(reel: TileReel, index: number, assetBase: string, ranke
   const media = reel.thumb
     ? `<img src="${escapeHtml(assetBase + reel.thumb)}" alt="" loading="lazy" decoding="async" width="360" height="480">`
     : "";
-  const badge = ranked && ranked.ratio >= 1 ? `<span class="rt">${escapeHtml(formatMultiple(ranked.ratio))}${ranked.circled ? SCRIBBLE : ""}</span>` : "";
+  const mark = ranked ? estimateMark({ ...reel, ratio: ranked.ratio }, "multiple") : "";
+  const badge = ranked && ranked.ratio >= 1 ? `<span class="rt">${mark}${escapeHtml(formatMultiple(ranked.ratio))}${ranked.circled ? SCRIBBLE : ""}</span>` : "";
   const label = ranked ? `<span class="tp">${escapeHtml(ranked.label ?? formatMetricPhrase("views", reel.views))}</span>` : "";
   const rank = ranked ? `<span class="rk">#${ranked.rank}</span>` : "";
   const cls = ["tile", reel.thumb ? "has-thumb" : "", ranked ? "ranked" : "", ranked?.circled ? "circled" : ""].filter(Boolean).join(" ");
@@ -58,6 +60,7 @@ export function tileHtml(reel: TileReel, index: number, assetBase: string, ranke
 }
 
 export interface RowReel {
+  estimated?: OutliersEntry["estimated"];
   url: string;
   views: number;
   thumb: string | null;
@@ -70,15 +73,16 @@ export interface RowReel {
  */
 export function resultRowHtml(reel: RowReel, rank: number, sortKey: SortKey, followers: number, assetBase: string): string {
   const url = escapeHtml(reel.url);
-  const entry = { url: reel.url, views: reel.views, ratio: followers > 0 ? reel.views / followers : 0 };
-  const primary = formatMetricPhrase(sortKey, metricValue(entry, sortKey, followers));
+  const entry = { ...reel, ratio: followers > 0 ? reel.views / followers : 0 };
+  const mark = estimateMark(entry, "views");
+  const primary = estimateMark(entry, sortKey) + formatMetricPhrase(sortKey, metricValue(entry, sortKey, followers));
   const multiple = metricValue(entry, "multiple", followers);
   const thumb = reel.thumb
     ? `<img class="t" src="${escapeHtml(assetBase + reel.thumb)}" alt="" loading="lazy" decoding="async" width="44" height="66">`
     : `<span class="t" aria-hidden="true"></span>`;
   const chips =
-    `<span class="c${sortKey === "views" ? " on" : ""}" title="${escapeHtml(formatExact(reel.views))} views">${PLAY}${formatCount(reel.views)}</span>` +
-    (multiple === null ? "" : `<span class="c m${sortKey === "multiple" ? " on" : ""}" title="Views ÷ followers">${escapeHtml(formatMultiple(multiple))}</span>`);
+    `<span class="c${sortKey === "views" ? " on" : ""}" title="${mark}${escapeHtml(formatExact(reel.views))} views">${PLAY}${mark}${formatCount(reel.views)}</span>` +
+    (multiple === null ? "" : `<span class="c m${sortKey === "multiple" ? " on" : ""}" title="Views ÷ followers">${estimateMark(entry, "multiple")}${escapeHtml(formatMultiple(multiple))}</span>`);
   return (
     `<li><span class="r">#${rank}</span>${thumb}` +
     `<span class="i"><span class="p">${escapeHtml(primary)}</span><span class="cs">${chips}</span></span>` +

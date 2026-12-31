@@ -85,6 +85,8 @@ test("the scan limit locks while scanning, and after a scan waits for Reset → 
 });
 
 test("progress text matches the extension's wording", () => {
+  assert.equal(engine.progressText(1, 1), "Scanning… 1 / 1 Reel");
+  assert.equal(engine.resultsMeta(1, 1), "— 1 of 1 Reel");
   assert.equal(engine.progressText(24, 100), "Scanning… 24 / 100 Reels");
   assert.equal(engine.progressText(24, null), "Scanning… 24 Reels found");
 });
@@ -93,7 +95,7 @@ test("empty results use the extension's copy, with the limit hint only when the 
   const empty = scan({ ...engine.DEFAULT_SETTINGS, mode: "minViews", minViews: 2_000_000, scanLimit: 1 });
   const copy = engine.emptyState(empty, followers);
   assert.equal(copy.title, "No Reels hit your minimum views filter.");
-  assert.equal(copy.detail, "Current minimum: 2,000,000 views. Lower Min Views, or pick All to see every Reel sorted. Scanned the first 1 Reels only.");
+  assert.equal(copy.detail, "Current minimum: 2,000,000 views. Lower Min Views, or pick All to see every Reel sorted. Scanned the first 1 Reel only.");
   const short = scan({ ...engine.DEFAULT_SETTINGS, mode: "minViews", minViews: 2_000_000, scanLimit: 100 });
   assert.ok(!engine.emptyState(short, followers).detail.includes("Scanned"), "no hint when the grid ran out first");
   const stopped = engine.stopScan(engine.collectBatch(engine.startScan(engine.initialState({ ...engine.DEFAULT_SETTINGS, mode: "minViews", minViews: 2_000_000 }), reels, followers), reels, followers));
@@ -115,4 +117,44 @@ test("the plain-text report matches the extension's Copy format", () => {
     engine.plainTextReport(done, "sample.studio", followers),
     "Outliers report for @sample.studio on Instagram (92,000 views, sorted by views ↓)\n\n#1 | 1.4M views | 75.0×\nhttps://www.instagram.com/sample.studio/reel/DEMO0009/\n\n#2 | 214K views | 11.6×\nhttps://www.instagram.com/sample.studio/reel/DEMO0003/"
   );
+});
+
+test("All keeps engagement minimums, Clear restores results and Stop survives re-ranking", () => {
+  const started = engine.startScan(engine.initialState(), reels, followers);
+  const stopped = engine.stopScan(engine.collectBatch(started, reels, followers));
+  const filtered = update(stopped, { mode: "all", minLikes: 1, minComments: 2 });
+  assert.equal(filtered.result.outliers.length, 0);
+  assert.equal(filtered.result.thresholdLabel, "All Reels · 1+ likes · 2+ comments");
+  assert.match(engine.replaySummary(filtered), /Stopped manually.*12 skipped for missing engagement counts/);
+  assert.match(engine.emptyState(filtered, followers).detail, /clear the engagement minimums/);
+  const cleared = update(filtered, { minLikes: 0, minComments: 0 });
+  assert.equal(cleared.result.outliers.length, 12);
+  assert.equal(engine.replaySummary(cleared), "Stopped manually. 12 of 100 loaded.");
+  assert.equal(engine.replaySummary(engine.resetScan(cleared)), "");
+});
+
+test("rounded views are marked in the scan summary, report and prompt", () => {
+  const data = [{ url: "example", views: 11100, estimated: ["views"] }];
+  const started = engine.startScan(engine.initialState({ ...engine.DEFAULT_SETTINGS, scanLimit: 1 }), data, 659);
+  const done = engine.finishScan(started, data, 659);
+  assert.equal(engine.replaySummary(done), "Scan limit reached. ≈ Rounded by the site.");
+  assert.match(engine.plainTextReport(done, "creator", 659), /≈11.1K views.*≈16.8×/);
+  assert.match(engine.agentPrompt(done, "creator", 659), /≈11.1K views/);
+});
+
+test("Stop before the first batch lets the visitor run again immediately", () => {
+  const stopped = engine.stopScan(engine.startScan(engine.initialState(), reels, followers));
+  assert.equal(stopped.phase, "idle");
+  assert.equal(stopped.result, null);
+  assert.equal(engine.startScan(stopped, reels, followers).phase, "scanning");
+});
+
+test("the grid and panel flag estimated multiples and count one Reel correctly", async () => {
+  const render = await loadTs("../src/lib/demo-render.ts");
+  const data = [{ url: "example", views: 11100, estimated: ["views"], thumb: null }];
+  const done = engine.finishScan(engine.startScan(engine.initialState(), data, 659), data, 659);
+  const entry = done.result.outliers[0];
+  assert.match(engine.gridMeta(done, 659), /^1 of 1 Reel •/);
+  assert.match(render.tileHtml(entry, 0, "", { ratio: entry.ratio, rank: 1 }), /class="rt">≈16.8×/);
+  assert.match(render.resultRowHtml(entry, 1, "multiple", 659, ""), /≈16.8×/);
 });

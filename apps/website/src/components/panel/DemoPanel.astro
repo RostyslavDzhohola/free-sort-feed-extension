@@ -1,5 +1,5 @@
 ---
-// The 1.1 side panel (v1.1.1, the store version), as an interactive replica for the demo. Markup and initial
+// The 1.3 side panel (v1.3.1, the store version), as an interactive replica for the demo. Markup and initial
 // state only: components/demo/demo-client.ts drives it through the hooks listed in ./types.ts.
 import { MIN_VIEWS_SLIDER_MAX, SCAN_SLIDER_MAX } from "@outliers/core";
 import icon128 from "../../assets/icon-128.png";
@@ -16,9 +16,9 @@ const { initial } = Astro.props;
 const limitFill = ((initial.scanLimit.position / SCAN_SLIDER_MAX) * 100).toFixed(2) + "%";
 const minFill = ((initial.minViews.position / MIN_VIEWS_SLIDER_MAX) * 100).toFixed(2) + "%";
 const modes = [
-  { value: "ratio5x", label: "5× Outliers", title: "Videos with 5× more views than the profile has followers" },
+  { value: "ratio5x", label: "5× Outliers", title: "Videos with at least five views per follower" },
   { value: "minViews", label: "Min Views", title: "Videos over a view count you choose" },
-  { value: "all", label: "All", title: "Every scanned video, sorted" },
+  { value: "all", label: "All", title: "Skip the view threshold and keep engagement filters" },
 ];
 ---
 
@@ -40,7 +40,7 @@ const modes = [
 
   <div class="sp-zone" data-zone="2">
     <div class="sp-ctl">
-      <label for="demo-scan-limit">Scan limit</label>
+      <label for="demo-scan-limit" data-panel-limit-label>Scan limit</label>
       <b data-panel-limit-value>{initial.scanLimit.label}</b>
     </div>
     <input
@@ -96,6 +96,12 @@ const modes = [
       />
       <div class="sp-marks" aria-hidden="true"><span>1K</span><span>10K</span><span>100K</span><span>1M</span></div>
     </div>
+    <div class="sp-engagement">
+      <label>Min likes<input class="sp-select" type="number" min="0" step="1" inputmode="numeric" placeholder="Any" aria-describedby="demo-counts" data-panel-min-likes /></label>
+      <label>Min comments<input class="sp-select" type="number" min="0" step="1" inputmode="numeric" placeholder="Any" aria-describedby="demo-counts" data-panel-min-comments /></label>
+      <button class="sp-dir" type="button" aria-label="Clear engagement minimums" data-panel-clear-engagement>Clear</button>
+    </div>
+    <p class="sp-note" id="demo-counts">This snapshot has no likes or comments recorded. Try a minimum to see how missing counts are handled.</p>
     <div class="sp-ctl sp-sort-head"><label for="demo-sort-key">Sort by</label></div>
     <div class="sp-sort">
       <select id="demo-sort-key" class="sp-select" data-panel-sort-key>
@@ -130,6 +136,7 @@ const modes = [
       </span>
     </div>
     <div class="sp-zone" data-zone="4">
+      <p class="sp-note" data-panel-summary></p>
       <ol class="sp-list" data-panel-list></ol>
       <div class="sp-empty" data-panel-empty hidden>
         <strong data-panel-empty-title></strong>
