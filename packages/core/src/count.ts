@@ -1,4 +1,4 @@
-// Count parsing, copied verbatim from apps/extension/src/shared/parse-count.ts (v1.1.1).
+// Count parsing, copied verbatim from apps/extension/src/shared/parse-count.ts (v1.3.1).
 // test/parity.test.mjs fails if the two drift apart.
 
 /**

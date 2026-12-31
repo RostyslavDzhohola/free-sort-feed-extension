@@ -4,6 +4,8 @@ import {
   MIN_VIEWS_SLIDER_MAX,
   SCAN_SLIDER_MAX,
   buildOutliersCsv,
+  engagementMinimum,
+  estimateMark,
   formatExact,
   formatMetricPhrase,
   formatScanLimit,
@@ -28,6 +30,7 @@ import {
   agentPrompt,
   plainTextReport,
   progressText,
+  replaySummary,
   resetScan,
   resultsMeta,
   resultsTitle,
@@ -68,12 +71,17 @@ function mount(root: HTMLElement): void {
     thresholdTitle: el(PANEL_HOOKS.thresholdTitle),
     threshold: el(PANEL_HOOKS.threshold),
     limit: el<HTMLInputElement>(PANEL_HOOKS.limit),
+    limitLabel: el(PANEL_HOOKS.limitLabel),
     limitValue: el(PANEL_HOOKS.limitValue),
     limitNote: el(PANEL_HOOKS.limitNote),
     modes: Array.from(root.querySelectorAll<HTMLButtonElement>(`[${PANEL_HOOKS.mode}]`)),
     minViewsArea: el(PANEL_HOOKS.minViewsArea),
     minViews: el<HTMLInputElement>(PANEL_HOOKS.minViews),
     minViewsValue: el(PANEL_HOOKS.minViewsValue),
+    minLikes: el<HTMLInputElement>(PANEL_HOOKS.minLikes),
+    minComments: el<HTMLInputElement>(PANEL_HOOKS.minComments),
+    clearEngagement: el<HTMLButtonElement>(PANEL_HOOKS.clearEngagement),
+    summary: el(PANEL_HOOKS.summary),
     sortKey: el<HTMLSelectElement>(PANEL_HOOKS.sortKey),
     sortDir: el<HTMLButtonElement>(PANEL_HOOKS.sortDir),
     run: el<HTMLButtonElement>(PANEL_HOOKS.run),
@@ -106,6 +114,7 @@ function mount(root: HTMLElement): void {
     gridHead: el("data-demo-grid-head"),
     gridHandle: el("data-demo-grid-handle"),
     gridMeta: el("data-demo-grid-meta"),
+    gridSummary: el("data-demo-grid-summary"),
     gridEmpty: el("data-demo-grid-empty"),
     gridEmptyTitle: el("data-demo-grid-empty-title"),
     gridEmptyDetail: el("data-demo-grid-empty-detail"),
@@ -149,6 +158,7 @@ function mount(root: HTMLElement): void {
 
     const note = limitNote(profile.kind, profile.reels.length);
     syncRange(panel.limit, scanLimitToSliderPosition(settings.scanLimit), SCAN_SLIDER_MAX, `${formatScanLimit(settings.scanLimit)}. ${note}`);
+    panel.limitLabel.textContent = phase === "done" ? "Next scan limit" : "Scan limit";
     panel.limitValue.textContent = formatScanLimit(settings.scanLimit);
     panel.limitNote.textContent = note;
     // Only the scan limit locks while scanning; Show and Sort by reshape what's been collected.
@@ -193,6 +203,7 @@ function mount(root: HTMLElement): void {
     // Like the extension: while scanning, the list appears with its first result.
     panel.results.hidden = phase === "idle" || !result || (phase === "scanning" && outliers.length === 0);
     if (!result) return;
+    panel.summary.textContent = replaySummary(state);
     panel.resultsTitle.textContent = resultsTitle(settings.mode);
     panel.meta.textContent = resultsMeta(outliers.length, collected);
     panel.list.innerHTML = outliers.map((reel, i) => resultRowHtml(reel, i + 1, result.sortKey, profile.followers, profile.assetBase)).join("");
@@ -224,11 +235,12 @@ function mount(root: HTMLElement): void {
           tileHtml(reel, gridIndex.get(reel.url) ?? i, profile.assetBase, {
             rank: i + 1,
             ratio: reel.ratio,
-            label: formatMetricPhrase(sortKey, metricValue(reel, sortKey, profile.followers)),
+            label: estimateMark(reel, sortKey) + formatMetricPhrase(sortKey, metricValue(reel, sortKey, profile.followers)),
           })
         )
         .join("");
       // A no-break space keeps the sort arrow with its label when the line wraps.
+      page.gridSummary.textContent = replaySummary(state);
       page.gridMeta.textContent = gridMeta(state, profile.followers).replace(/ ([↑↓])$/, "\u00a0$1");
       page.gridEmpty.hidden = outliers.length > 0;
       if (outliers.length === 0) {
@@ -308,16 +320,7 @@ function mount(root: HTMLElement): void {
 
   function finish(): void {
     window.clearTimeout(timer);
-    const { result, collected, settings } = state;
-    const count = result?.outliers.length ?? 0;
-    const bar = activeThreshold(settings, profile.followers).label;
-    announce(
-      settings.mode === "all"
-        ? `Scan complete. ${collected} Reels, sorted.`
-        : count > 0
-          ? `Scan complete. ${count} of ${collected} Reels cleared ${bar}.`
-          : `Scan complete. No Reels cleared ${bar}.`
-    );
+    announce(`${replaySummary(state)} Showing ${state.result?.outliers.length ?? 0} of ${state.collected} ${state.collected === 1 ? "Reel" : "Reels"}.`);
   }
 
   function run(): void {
@@ -340,6 +343,12 @@ function mount(root: HTMLElement): void {
     window.clearTimeout(timer);
     state = stopScan(state);
     render();
+    if (state.phase === "idle") {
+      const message = "Stopped before any videos loaded. Run again when the grid is visible.";
+      setStatus(message);
+      announce(message);
+      return;
+    }
     finish();
   }
 
@@ -392,6 +401,15 @@ function mount(root: HTMLElement): void {
   panel.minViews.addEventListener("change", () => render());
   stepByValue(panel.limit, sliderPositionToScanLimit, () => state.settings.scanLimit);
   stepByValue(panel.minViews, sliderPositionToMinViews, () => state.settings.minViews);
+  for (const key of ["minLikes", "minComments"] as const) {
+    const input = panel[key];
+    input.addEventListener("input", () => update({ [key]: engagementMinimum(input.valueAsNumber) }));
+    input.addEventListener("change", () => { input.value = String(state.settings[key] || ""); });
+  }
+  panel.clearEngagement.addEventListener("click", () => {
+    panel.minLikes.value = panel.minComments.value = "";
+    update({ minLikes: 0, minComments: 0 });
+  });
   panel.sortKey.addEventListener("change", () => update({ sortKey: panel.sortKey.value as SortKey }));
   panel.sortDir.addEventListener("click", () => update({ sortDir: state.settings.sortDir === "desc" ? "asc" : "desc" }));
 

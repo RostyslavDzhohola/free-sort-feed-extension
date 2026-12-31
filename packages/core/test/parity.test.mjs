@@ -110,3 +110,31 @@ test("empty-state copy matches the extension", () => {
   }
   for (const input of inputs) assert.deepEqual(core.buildEmptyStateCopy(input), extEmpty.buildEmptyStateCopy(input), JSON.stringify(input));
 });
+
+test("1.3.1 scan summaries, filters and estimates match the store release", async () => {
+  const ext = await loadRelease("shared/scan-summary.ts");
+  const entry = { ...videoFixtures[0], estimated: ["views", "likes"] };
+  const entries = [entry, { ...entry, likes: null }, { ...entry, comments: 0 }];
+  const view = { ...core.DEFAULT_VIEW, filterMode: "all", minLikes: 1, minComments: 1 };
+  assert.deepEqual(core.selectVideos(entries, view, 18400), [entry]);
+  assert.deepEqual(core.selectVideos(entries, view, 18400), extVideos.selectVideos(entries, view, 18400));
+  assert.equal(core.filterLabel("All Reels", view), ext.filterLabel("All Reels", view));
+  for (const { key } of core.SORT_OPTIONS) {
+    assert.equal(core.estimateMark(entry, key), extVideos.estimateMark(entry, key));
+  }
+  for (const stopReason of ["limit", "site", "safety", "stopped", "stalled"]) {
+    const state = { status: "done", scannedCount: 3, scanLimit: 10, stopReason, missingEngagement: 1, readableViews: 2, outliers: [entry] };
+    assert.equal(core.scanSummary(state), ext.scanSummary(state));
+  }
+  for (const readableViews of [0, 2, 3]) {
+    const input = { ...view, filterMode: "ratio5x", scannedCount: 3, readableViews, followers: 659, threshold: 3295 };
+    assert.deepEqual(core.buildEmptyStateCopy(input), extEmpty.buildEmptyStateCopy(input));
+  }
+  const ctx = { ...view, profilePath: null, thresholdLabel: "All Reels", exportedAt: "2026-12-31" };
+  const csv = core.buildOutliersCsv([entry], ctx);
+  assert.equal(csv, extCsv.buildOutliersCsv([entry], ctx));
+  assert.match(csv, /estimated_fields/);
+  assert.match(csv, /views\|likes/);
+  const saved = [{ ...entry, profilePath: null, savedAt: ctx.exportedAt }];
+  assert.equal(core.buildSavedCsv(saved, ctx), extCsv.buildSavedCsv(saved, ctx));
+});

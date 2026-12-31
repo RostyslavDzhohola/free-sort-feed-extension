@@ -25,12 +25,17 @@ export const PANEL_HOOKS = {
   thresholdTitle: "data-panel-threshold-title", // text: "Active threshold" | "Showing"
   threshold: "data-panel-threshold", // text: "3,295 views" | "All Reels"
   limit: "data-panel-limit", // <input type="range"> 0–1000 (scan-limit curve)
+  limitLabel: "data-panel-limit-label",
   limitValue: "data-panel-limit-value", // text: "100 Reels"
   limitNote: "data-panel-limit-note", // text: where a replay ends ("This snapshot holds the 120 most recent Reels")
   mode: "data-panel-mode", // three buttons, value "ratio5x" | "minViews" | "all", role="radio"
   minViewsArea: "data-panel-minviews-area", // shown only in Min Views mode
   minViews: "data-panel-minviews", // <input type="range"> 0–1000 (Min Views curve)
   minViewsValue: "data-panel-minviews-value", // text: "10,000 views"
+  minLikes: "data-panel-min-likes",
+  minComments: "data-panel-min-comments",
+  clearEngagement: "data-panel-clear-engagement",
+  summary: "data-panel-summary",
   sortKey: "data-panel-sort-key", // <select>, one <option> per sort key the snapshot can answer
   sortDir: "data-panel-sort-dir", // <button>: "↓ Highest" | "↑ Lowest"
   run: "data-panel-run", // <button>

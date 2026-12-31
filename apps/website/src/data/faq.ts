@@ -1,5 +1,5 @@
 // Questions and troubleshooting copy. Answers are trusted, static HTML.
-// Copy must match the store version of the extension (v1.0.8); see DESIGN-SPEC §2 before editing.
+// Copy must match the live extension (v1.3.1); see DESIGN-SPEC §2 before editing.
 // Entries that changed in 1.1 have a second version, used only when site.release11 is on, checked against v1.1.1.
 import { site } from "../config/site";
 
@@ -23,7 +23,7 @@ const sortByLikes: QA = site.release11
   ? {
       question: "Does it sort by likes or comments?",
       answer:
-        "<p>Yes. Sort by views, likes, comments, engagement rate or views ÷ followers, highest or lowest first. On TikTok you can also sort by shares, saves, post date and length. When a creator hides likes, they show as — and sort last. Choose <b>All</b> under Show to list every scanned video without the outlier filter.</p>",
+        "<p>Yes. Sort by views, likes, comments, engagement rate or views ÷ followers, highest or lowest first. On TikTok you can also sort by shares, saves, post date and length. When a creator hides likes, they show as — and sort last. Choose <b>All</b> to remove the view threshold. Minimum likes and comments still apply. Clear both to include videos with missing engagement counts.</p>",
     }
   : {
       question: "Does it sort by likes or comments?",
@@ -57,7 +57,7 @@ const noneQualified: QA = site.release11
   ? {
       question: "It says no Reels qualified, but I can see Reels.",
       answer:
-        "<p>Usually that means nothing in the scan cleared the bar, and the panel tells you which bar it used. Switch Show to Min Views or All, which applies at once, or raise the scan limit and scan again. If the tiles don't show view counts, Outliers can't read them. Make sure you're on the Reels tab rather than Posts, refresh, and run again.</p>",
+        "<p>Usually that means nothing in the scan cleared the bar, and the panel tells you which bar it used. Clear any minimum likes and comments, then switch Show to Min Views or All, or raise the scan limit and scan again. If the tiles don't show view counts, Outliers can't read them. Make sure you're on the Reels tab rather than Posts, refresh, and run again.</p>",
     }
   : {
       question: "It says no Reels qualified, but I can see Reels.",
@@ -69,7 +69,7 @@ const scanLimitCount: QA = site.release11
   ? {
       question: "It scanned fewer Reels than my scan limit.",
       answer:
-        "<p>The scan stops at exactly your scan limit, or sooner when the profile runs out of videos or you press Stop. The results header always shows how many were actually scanned.</p>",
+        "<p>The limit is a maximum. A scan can end sooner if you press Stop, the grid runs out, loading stalls, the site shows an error or Outliers reaches its safety limit. Check the summary above the results before you retry.</p>",
     }
   : {
       question: "I set a small scan limit, but it scanned more.",
@@ -87,6 +87,13 @@ const tiktok: QA[] = site.release11
     ]
   : [];
 
+const videoStats: QA[] = site.release13 ? [
+  {
+    question: "How do I see stats while scrolling Instagram?",
+    answer: "<p>Open the Outliers side panel, switch on <b>Stats on Instagram videos</b> and choose <b>Turn on</b>. Stats are off by default. Once enabled, they move with each video in your feed and Reels, even after you close the panel. Outliers can ask Instagram for missing counts using your signed-in session. Switch stats off to stop the checks and clear the tab’s lookup results.</p><p>Photos and carousels may have no view count. If rounding could change whether a video reached 5×, Outliers leaves the verdict blank.</p>",
+  },
+] : [];
+
 /** Home page FAQ. */
 export const homeFaq: QA[] = [
   free,
@@ -96,6 +103,7 @@ export const homeFaq: QA[] = [
       `<p>The extension keeps scans and saved videos on your device. It sends no research to the developer. It loads cover images from the platforms and, with optional Instagram video stats enabled in version 1.3, can ask Instagram for views by video ID and follower counts by creator handle. This website does count visits and button clicks, with cookieless DataFast analytics. The <a href="/privacy/">privacy policy</a> has the details.</p>`,
   },
   ...tiktok,
+  ...videoStats,
   runGreyedOut,
   noneQualified,
   changeAfterScan,
@@ -106,6 +114,7 @@ export const homeFaq: QA[] = [
 
 /** /support diagnostics: fuller versions of the common problems, with steps. */
 export const diagnostics: QA[] = [
+  ...videoStats,
   {
     question: "The Run button is greyed out",
     answer: `<p>${
@@ -135,7 +144,7 @@ ${
 <ul>
   <li><b>The bar is high.</b> In 5× mode the bar grows with the account: a profile with 200,000 followers needs Reels past 1,000,000 views. ${
     site.release11
-      ? "Switch Show to Min Views or All, which applies at once. To scan deeper, raise the scan limit, then press Reset and Run."
+      ? "Choose All and clear Min likes and Min comments to see every scanned video. To scan deeper, raise the scan limit, then press Reset and Run."
       : "Switch to Min Views or raise the scan limit, then press Reset and Run."
   }</li>
   <li><b>The counts couldn't be read.</b> If view counts aren't visible on the tiles, Outliers can't read them. Make sure you're on the Reels tab rather than Posts, refresh, and run again.</li>
@@ -164,6 +173,7 @@ ${
 /** /support: the remaining home FAQ entries that aren't troubleshooting. */
 export const otherQuestions: QA[] = [
   savedReels,
+  ...(site.release13 ? [{ question: "What does Prompt copy?", answer: "<p>Prompt copies the current ranking, profile, metrics and links with a research question. Paste it into your preferred AI tool. Copy gives you just the report.</p>" }] : []),
   {
     question: "How do I remove saved Reels?",
     answer:

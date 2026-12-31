@@ -1,25 +1,26 @@
-import { DATAFAST, PROMO_VIDEO, RELEASE_1_1, RELEASE_1_3, SITE_INDEXABLE } from "../../site.config.mjs";
+import { BUG_REPORTS, DATAFAST, PROMO_VIDEO, RELEASE_1_1, RELEASE_1_3, SITE_INDEXABLE } from "../../site.config.mjs";
 import type { IconId } from "../components/icons";
 
 export const site = {
   name: "Outliers",
   title: "Outliers — Find the Instagram Reels that broke out",
   description: RELEASE_1_1
-    ? "A free Chrome extension for Instagram and TikTok research. Open a profile, press Run, and sort its videos by views, likes, comments and more, or see the ones with 5× more views than followers."
-    : "A free Chrome extension for Instagram research. Open a profile's Reels, press Run, and see the videos with at least 5× more views than followers.",
+    ? "A free Chrome extension for Instagram and TikTok research. Open a profile, press Run, and sort its videos by views, likes, comments and more, or see the ones with five views per follower."
+    : "A free Chrome extension for Instagram research. Open a profile's Reels, press Run, and see the videos with at least five views per follower.",
   storeUrl: "https://chromewebstore.google.com/detail/outliers/heogkfpbeagpoodininnfhdgjmpdalgj",
   /** The extension's public source code. */
   repoUrl: "https://github.com/RostyslavDzhohola/free-sort-feed-extension",
   contactEmail: "rosty.build@gmail.com",
   /** Shown on /privacy. Update when the policy changes or on launch day. */
-  privacyEffectiveDate: "December 30, 2026 (revision 3)",
+  bugReports: BUG_REPORTS,
+  privacyEffectiveDate: BUG_REPORTS ? "December 30, 2026 (revision 3)" : "December 30, 2026 (revision 2)",
   indexable: SITE_INDEXABLE,
   /** DataFast analytics (cookieless), or false. See site.config.mjs. */
   analytics: DATAFAST,
   /** Outliers 1.1 copy and promo video, off until 1.1 is live in the store. See site.config.mjs. */
   release11: RELEASE_1_1,
   promoVideo: RELEASE_1_1 ? PROMO_VIDEO : null,
-  /** The Prompt button, off until 1.3 is live in the store. See site.config.mjs. */
+  /** The Prompt button and 1.3 feature copy. See site.config.mjs. */
   release13: RELEASE_1_3,
 } as const;
 

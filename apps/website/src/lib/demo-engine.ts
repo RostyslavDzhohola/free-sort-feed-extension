@@ -1,6 +1,6 @@
 // Scan replay state machine for the home page demo (DESIGN-SPEC §6.4). Pure: no DOM, no timers.
 //
-// It mirrors how the 1.1 side panel behaves (v1.1.1, the store version):
+// It mirrors how the 1.3 side panel behaves (v1.3.1, the store version):
 // - idle → Run → scanning → (Stop | limit reached | grid exhausted) → done → Reset → idle
 //   (a limit above the snapshot's Reels, or All, ends when the grid runs out, as on a profile's last Reel);
 // - the scan stops at exactly the scan limit: "first 100" means the first 100 Reels in grid order;
@@ -12,6 +12,9 @@ import {
   buildEmptyStateCopy,
   buildOutliersPlainText,
   findOutliers,
+  filterLabel,
+  scanSummary,
+  type ScanSummaryState,
   pageGridMeta,
   thresholdLabel,
   videoNoun,
@@ -29,6 +32,8 @@ export type Phase = "idle" | "scanning" | "done";
 export interface ScanSettings {
   mode: FilterMode;
   minViews: number;
+  minLikes: number;
+  minComments: number;
   sortKey: SortKey;
   sortDir: SortDir;
   /** null = All */
@@ -37,6 +42,7 @@ export interface ScanSettings {
 
 export interface ScanState<T extends ReelLike> {
   phase: Phase;
+  stopReason?: ScanSummaryState["stopReason"];
   settings: ScanSettings;
   /** The scan limit of the current or last scan. */
   scannedLimit: number | null;
@@ -54,6 +60,8 @@ export const SNAPSHOT_SORT_KEYS: readonly SortKey[] = ["views", "multiple"];
 export const DEFAULT_SETTINGS: ScanSettings = {
   mode: "ratio5x",
   minViews: DEFAULT_MIN_VIEWS,
+  minLikes: 0,
+  minComments: 0,
   sortKey: "views",
   sortDir: "desc",
   scanLimit: 100,
@@ -65,6 +73,8 @@ export function initialState<T extends ReelLike>(settings: ScanSettings = DEFAUL
 
 function analyze<T extends ReelLike>(reels: readonly T[], followers: number, settings: ScanSettings, collected: number): FilterResult<T> {
   return findOutliers(reels.slice(0, collected), {
+    minLikes: settings.minLikes,
+    minComments: settings.minComments,
     mode: settings.mode,
     followers,
     minViews: settings.minViews,
@@ -90,7 +100,8 @@ export function collectBatch<T extends ReelLike>(state: ScanState<T>, reels: rea
   const collected = Math.min(cap, state.collected + BATCH_SIZE);
   const result = analyze(reels, followers, state.settings, collected);
   const phase = isComplete(collected, state.scannedLimit, reels.length) ? "done" : "scanning";
-  return { ...state, phase, collected, result };
+  const stopReason = phase === "done" ? (collected === state.scannedLimit ? "limit" : "stalled") : undefined;
+  return { ...state, phase, collected, result, stopReason };
 }
 
 /** Run every remaining batch at once (reduced motion, or a finished replay). */
@@ -103,11 +114,23 @@ export function finishScan<T extends ReelLike>(state: ScanState<T>, reels: reado
 /** Stop finalizes immediately from what's been collected, like the extension's Stop button. */
 export function stopScan<T extends ReelLike>(state: ScanState<T>): ScanState<T> {
   if (state.phase !== "scanning") return state;
-  return { ...state, phase: "done" };
+  if (!state.collected) return resetScan(state);
+  return { ...state, phase: "done", stopReason: "stopped" };
 }
 
 export function resetScan<T extends ReelLike>(state: ScanState<T>): ScanState<T> {
-  return { ...state, phase: "idle", scannedLimit: state.settings.scanLimit, collected: 0, result: null };
+  return initialState<T>(state.settings);
+}
+
+export function replaySummary<T extends ReelLike>(state: ScanState<T>): string {
+  return scanSummary({
+    status: state.phase,
+    scannedCount: state.collected,
+    scanLimit: state.scannedLimit,
+    stopReason: state.stopReason,
+    missingEngagement: state.result?.missingEngagement,
+    outliers: state.result?.outliers ?? [],
+  });
 }
 
 /**
@@ -139,13 +162,13 @@ export function hasPendingChanges<T extends ReelLike>(state: ScanState<T>): bool
 export function activeThreshold(settings: ScanSettings, followers: number): { title: string; label: string } {
   return {
     title: settings.mode === "all" ? "Showing" : "Active threshold",
-    label: thresholdLabel(settings.mode, followers, settings.minViews),
+    label: filterLabel(thresholdLabel(settings.mode, followers, settings.minViews), settings),
   };
 }
 
 /** The panel's progress line, worded exactly like the extension's. */
 export function progressText(collected: number, scanLimit: number | null): string {
-  const noun = videoNoun("instagram");
+  const noun = videoNoun("instagram", (scanLimit ?? collected) !== 1);
   return scanLimit != null && scanLimit > 0
     ? "Scanning… " + collected + " / " + scanLimit + " " + noun
     : "Scanning… " + collected + " " + noun + " found";
@@ -158,7 +181,7 @@ export function resultsTitle(mode: FilterMode): string {
 
 /** "— 6 of 36 Reels" */
 export function resultsMeta(outliers: number, collected: number): string {
-  return "— " + outliers + " of " + collected + " " + videoNoun("instagram");
+  return "— " + outliers + " of " + collected + " " + videoNoun("instagram", collected !== 1);
 }
 
 /** The extension's empty-state copy, for the current Show setting and the Reels actually collected. */
@@ -167,6 +190,8 @@ export function emptyState<T extends ReelLike>(state: ScanState<T>, followers: n
   return buildEmptyStateCopy({
     platform: "instagram",
     filterMode: settings.mode,
+    minLikes: settings.minLikes,
+    minComments: settings.minComments,
     followers,
     threshold: state.result?.threshold ?? null,
     minViews: settings.mode === "minViews" ? settings.minViews : null,

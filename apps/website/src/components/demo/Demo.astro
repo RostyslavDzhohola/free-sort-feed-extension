@@ -48,7 +48,7 @@ const initial: PanelInitialState = {
     dirLabel: dir.text,
     dirAria: dir.aria,
     options: SNAPSHOT_SORT_KEYS.map((key) => ({ key, label: sortLabel(key) })),
-    note: "This snapshot holds views. The extension also sorts by likes, comments and engagement rate.",
+    note: "This replay sorts by views or views ÷ followers. The extension also sorts by likes, comments and engagement rate.",
   },
 };
 
@@ -74,7 +74,9 @@ const payload = {
     followersText: p.snapshot.followersText,
     assetBase: p.assetBase,
     avatar: avatarOf(p),
-    reels: p.snapshot.reels,
+    reels: p.snapshot.reels.map(reel =>
+      p.kind === "real" && /[KMB]$/i.test(reel.viewsText) ? { ...reel, estimated: ["views"] } : reel
+    ),
   })),
 };
 // Inline JSON: escape "<" so a value can never close the script element.
@@ -156,6 +158,7 @@ const firstCredit = creditFor(copyOf(first));
               <div class="demo-grid-head" data-demo-grid-head hidden>
                 <b>Outliers · @<span data-demo-grid-handle>{first.snapshot.handle}</span></b>
                 <small data-demo-grid-meta></small>
+                <small data-demo-grid-summary></small>
               </div>
               <div class="demo-grid" role="img" aria-label="Instagram Reels grid" data-demo-grid set:html={gridHtml} />
               <div class="demo-grid-empty" data-demo-grid-empty hidden>

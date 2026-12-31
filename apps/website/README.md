@@ -4,7 +4,7 @@ The marketing site for the Outliers Chrome extension, direction C ("Field Notes"
 
 Live at **https://outliers-extension.vercel.app** (Vercel project `outliers-extension`).
 
-The source of truth for design is `DESIGN-SPEC.md` in the design worktree (direction C). Its §0 (Revision 2) and §6.4 (the demo) override older sections. Copy must match how the extension really behaves (§2 guardrails). The store runs 1.0.8 until 1.1.1 is approved, so check the default copy against the `v1.0.8` tag (`git show v1.0.8:src/sidepanel.ts`) and the 1.1 copy against `v1.1.1` (its `src/` is identical to `apps/extension/src`). The demo panel is the 1.1 panel whatever `RELEASE_1_1` says, so this site ships only once 1.1.1 is live.
+The source of truth for design is `DESIGN-SPEC.md` in the design worktree (direction C). Its §0 (Revision 2) and §6.4 (the demo) override older sections. Copy must match how the extension really behaves (§2 guardrails). The live extension is v1.3.1. Compare the demo against that tag, since main can include changes that have not shipped yet.
 
 ## Develop
 
@@ -37,7 +37,8 @@ The settings live in [`site.config.mjs`](./site.config.mjs):
 | `SITE_INDEXABLE` | `true` (launched) | Set `SITE_INDEXABLE=false` for a build that must stay out of search: every page then ships `<meta name="robots" content="noindex, nofollow">`. The 404 page is always noindex. |
 | `DATAFAST` | on | The DataFast website id and domain. `DATAFAST=false` builds without the script. |
 | `RELEASE_1_1` | `true` (1.1.1 live since 2026-11-03) | Turns on everything for Outliers 1.1: the features list (sort by any metric, Show: All, re-sort without rescanning, TikTok), the FAQ and support wording, and the promo video. The privacy page doesn't follow it: it's the store listing's policy, so it already covers 1.0.8 and 1.1. With `RELEASE_1_1=false`, the build shows the 1.0.8 copy with a "Coming soon" line, and `public/promo/` is removed from `dist/`. |
-| `RELEASE_1_3` | `false` (until 1.3 is live) | Turns on the Prompt button: the "Hand it to your AI agent" block under Features, a line in the hero, and a **Prompt** button next to Copy in the demo panel, which copies the same AI agent prompt the extension does (`buildAgentPrompt` in `packages/core`). Set it to `true` in `site.config.mjs` once 1.3 is live in the store; `RELEASE_1_3=true pnpm build:web` builds it for a preview. |
+| `RELEASE_1_3` | `true` (live December 31, 2026) | Enables the Prompt button, Instagram stats instructions and 1.3 feature copy. Set to false for a build without Prompt. Requires `RELEASE_1_1`. |
+| `BUG_REPORTS` | `false` | Keep screenshot instructions and privacy revision 3 off until the separate bug reporter release. Check the effective date before enabling it. |
 | `PROMO_VIDEO` | `/promo/outliers-1.1-promo.mp4` | The 1.1 promo video and poster in `public/promo/` (36 s, 1080p, about 10 MB, re-encoded for the web with `+faststart`). It shows at the top of Features when `RELEASE_1_1` is on. |
 | `SHOW_PENDING_DEMO_PROFILES` | `false` | Includes demo profiles whose permission is `"pending"` in a build. Use it only for a local preview. `astro dev` always shows them. |
 
@@ -115,11 +116,13 @@ Every initial state is rendered on the server, so the page reads correctly witho
 
 ## The demo: a replay of a real snapshot
 
-A website can't scan Instagram for a visitor. Cross-origin reads are blocked, there's a login wall and Instagram's terms forbid it, and scanning would need a server, which would break "nothing leaves your browser". So chapter I replays snapshots of real Reels tabs, each verified against a real extension CSV export (`extension-5x.csv`). A snapshot and its export may come from different sessions; `comparison.json` records which. `lib/demo-engine.ts` mirrors the 1.1 panel (v1.1.1):
+A website can't scan Instagram for a visitor. Cross-origin reads are blocked, there's a login wall and Instagram's terms forbid it, and scanning would need a server, which would break "nothing leaves your browser". So chapter I replays snapshots of real Reels tabs, each verified against a real extension CSV export (`extension-5x.csv`). A snapshot and its export may come from different sessions; `comparison.json` records which. `lib/demo-engine.ts` mirrors the 1.3 panel (v1.3.1):
 - the scan stops at exactly the scan limit (the replay collects 12 Reels a step, about a screen of the grid), and Stop finalizes what's been collected;
 - Show (5× Outliers, Min Views, All) and Sort by re-rank the collected Reels in the panel at once, during and after a scan; the page grid appears when the scan ends and follows them from then on;
 - the scan limit locks while scanning, and a new one applies to the next scan, after Reset → Run;
 - progress, results, empty-state, page-grid header and Copy text match the extension word for word.
+
+The demo applies Min likes and Min comments even in All. A positive minimum excludes Reels without the required count. Clear restores the list. The summary explains why a scan ended and the report, Prompt and CSV flag rounded views.
 
 A snapshot holds each Reel's views, not its likes or comments, so the replica's Sort by offers Views and Views ÷ followers, and a note says the extension also sorts by likes, comments and engagement rate. Result rows show the numbers the snapshot holds (views and the multiple of followers).
 
@@ -169,7 +172,7 @@ The demo drives the panel only through the hooks in `components/panel/types.ts`,
 - `PANEL_HOOKS`: `data-panel-*` attributes for the profile, followers and threshold rows, the scan-limit and Min Views sliders, the Show buttons, Sort by and its direction, Run/Stop/Reset, status, progress, the results title, list and empty state, CSV and Copy.
 - `data-zone="1"`–`"5"` wrappers around the annotated areas (Profile and bar, Scan limit, Show and Sort by, Results, Export & copy). Each holds `<Pin n={…} hint />`. The demo toggles `.active` on the hinted zone and shows the hint text from `components/panel/hints.ts`.
 
-`components/panel/DemoPanel.astro` is the 1.1 panel (v1.1.1). To switch to a later redesign:
+`components/panel/DemoPanel.astro` mirrors v1.3.1. To switch to a later redesign:
 
 1. Add `components/panel/<NewPanel>.astro`. Render every `PANEL_HOOKS` element with the noted element type, the five zones with their pins, and your own `.active` zone highlight.
 2. Update `hints.ts` if the copy changes.

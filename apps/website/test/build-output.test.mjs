@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { DATAFAST, RELEASE_1_1, RELEASE_1_3, SITE_INDEXABLE, SITE_URL } from "../site.config.mjs";
+import { BUG_REPORTS, DATAFAST, RELEASE_1_1, RELEASE_1_3, SITE_INDEXABLE, SITE_URL } from "../site.config.mjs";
 
 const dist = new URL("../dist/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, dist), "utf8");
@@ -112,8 +112,8 @@ test("home page copy follows the spec", () => {
   const home = html["/"];
   assert.ok(!/Prototype C|All prototypes/.test(home), "prototype-only bar must not ship");
   assert.ok(home.includes("Some Reels travel far past a creator's own audience. Outliers helps you spot them."), "revised hero lede");
-  assert.ok(home.includes('<span class="mark">at least 5× more views than followers</span>'), "marked phrase");
-  assert.equal(home.match(/<details>/g)?.length, RELEASE_1_1 ? 9 : 8, "FAQ items (1.1 adds TikTok)");
+  assert.ok(home.includes('<span class="mark">at least five views per follower</span>'), "marked phrase");
+  assert.equal(home.match(/<details>/g)?.length, RELEASE_1_3 ? 10 : RELEASE_1_1 ? 9 : 8, "FAQ includes the live features");
   assert.ok(home.includes("Is it really free? Which browsers?"), "the FAQ opens with free");
   assert.ok(home.includes(RELEASE_1_1 ? "It scanned fewer Reels than my scan limit." : "I set a small scan limit, but it scanned more."), "scan-limit FAQ (1.1 stops at exactly the limit)");
   assert.ok(/real snapshot of @[\w.]+, captured|sample data from a fictional profile/.test(home), "hero compare names its data source");
@@ -153,7 +153,11 @@ test("revision 2: demo replays snapshots through the panel hooks", () => {
   for (const hook of ["data-panel-run", "data-panel-stop", "data-panel-reset", "data-panel-limit", "data-panel-mode", "data-panel-sort-key", "data-panel-sort-dir", "data-panel-list", "data-panel-csv", "data-panel-copy"]) {
     assert.ok(home.includes(hook), hook);
   }
-  // The replica is the 1.1 panel (v1.1.1) whatever RELEASE_1_1 says, so this site ships only once 1.1 is live.
+  assert.match(home, /data-zone="4">\s*<p[^>]*data-panel-summary/);
+  assert.ok(home.includes("data-demo-grid-summary"));
+  for (const hook of ["min-likes", "min-comments", "clear-engagement", "summary", "limit-label"]) {
+    assert.ok(home.includes("data-panel-" + hook), hook);
+  }
   for (const mode of ["ratio5x", "minViews", "all"]) assert.ok(home.includes(`data-panel-mode="${mode}"`), `Show: ${mode}`);
   const sortOptions = [...home.match(/<select[^>]*data-panel-sort-key[^>]*>([\s\S]*?)<\/select>/)[1].matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(sortOptions, ["views", "multiple"], "the replica sorts only by what a snapshot holds");
@@ -170,6 +174,8 @@ test("the owner's real profile ships in the production demo, with no third-party
   const { profiles } = JSON.parse(home.match(/<script type="application\/json" data-demo-data>([\s\S]*?)<\/script>/)[1]);
   const owner = profiles.find((p) => p.handle === "heyrostyslav");
   assert.ok(owner, "@heyrostyslav is in the demo");
+  assert.ok(owner.reels.some(r => r.estimated?.includes("views")), "abbreviated view counts carry through to the replay");
+  for (const reel of owner.reels) assert.equal(Boolean(reel.estimated?.includes("views")), /[KMB]$/i.test(reel.viewsText));
   assert.equal(owner.kind, "real");
   assert.equal(owner.owner, true);
   assert.equal(profiles[0].handle, "heyrostyslav", "with pending creators left out, the owner's profile opens the demo");
@@ -266,8 +272,9 @@ test("the site is honest about its own analytics, and keeps the extension's clai
     assert.ok(privacy.includes("The extension sends nothing to DataFast, and nothing to the developer."));
   }
   assert.ok(privacy.includes("sets no cookies and has no analytics, tracking or ads"), "the extension's own claims stay");
-  assert.ok(privacy.includes("Effective December 30, 2026 (revision 3)"), "distinguish the bug reporting update from earlier policies on the same day");
-  assert.ok(privacy.includes("one screenshot without audio and stops sharing"), "policy explains the scope of a bug report capture");
+  assert.ok(privacy.includes(BUG_REPORTS ? "Effective December 30, 2026 (revision 3)" : "Effective December 30, 2026 (revision 2)"), "distinguish the bug reporting update from earlier policies on the same day");
+  assert.equal(privacy.includes("one screenshot without audio and stops sharing"), BUG_REPORTS);
+  assert.equal(html["/support/"].includes("Copy &amp; open draft"), BUG_REPORTS);
   assert.ok(privacy.includes("versions 1.0.8 through 1.3.1"), "policy covers the live and the reviewed version");
   for (const disclosure of ["off by default", "existing Instagram session", "video ID", "same video and creator", "without another request", "creator handle", "keeps only your on/off choice", "turning stats off clears these lookups", "24 hours", "If a follower count is unavailable", "one hour", "Video view lookups", "never contacts an AI service"]) {
     assert.ok(privacy.includes(disclosure), `privacy discloses ${disclosure} even before the marketing switch`);
@@ -280,6 +287,11 @@ test("the site is honest about its own analytics, and keeps the extension's clai
 test("the Prompt button shows only once 1.3 is in the store, behind one flag", () => {
   const home = html["/"];
   if (RELEASE_1_3) {
+    for (const page of [home, html["/support/"]]) {
+      for (const text of ["Stats on Instagram videos", "Minimum likes and comments still apply", "safety limit", "loading stalls"]) {
+        assert.ok(page.includes(text), text);
+      }
+    }
     assert.ok(home.includes('class="features-ai"') && home.includes("Hand it to your AI agent."), "Prompt feature");
     assert.ok(home.includes("hand the list to your AI agent"), "hero line");
     assert.match(home, /<button[^>]*data-panel-copy[^>]*>Copy<\/button>/, "demo panel keeps Copy");

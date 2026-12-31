@@ -1,9 +1,10 @@
-// "No videos qualified" copy, copied verbatim from apps/extension/src/shared/empty-state-copy.ts (v1.1.1)
-// apart from the import path. test/parity.test.mjs fails if the two drift apart.
-
+// Mirrors the tagged extension. See test/parity.test.mjs.
 import type { FilterMode, Platform } from "./types";
 
 interface EmptyStateCopyInput {
+  readableViews?: number;
+  minLikes?: number;
+  minComments?: number;
   platform?: Platform | null;
   filterMode: FilterMode;
   followers: number | null;
@@ -34,13 +35,38 @@ function getScanLimitHint(input: EmptyStateCopyInput, plural: string): string {
   const { scanLimit, scannedCount } = input;
   if (scanLimit == null) return "";
   if (scannedCount != null && scannedCount < scanLimit) return "";
-  return " Scanned the first " + formatExact(scanLimit) + " " + plural + " only.";
+  return " Scanned the first " + formatExact(scanLimit) + " " + (scanLimit === 1 ? nouns(input.platform).singular : plural) + " only.";
 }
 
 export function buildEmptyStateCopy(input: EmptyStateCopyInput): EmptyStateCopy {
   const { filterMode, followers, threshold, minViews } = input;
   const { plural, singular } = nouns(input.platform);
   const scanLimitHint = getScanLimitHint(input, plural);
+
+  if (filterMode !== "all" && input.scannedCount && input.readableViews === 0) {
+    return {
+      title: "Couldn’t read the view counts.",
+      detail: "Found " + input.scannedCount + " " + (input.scannedCount === 1 ? singular : plural) +
+        ". Choose All to inspect them or reset and retry when counts are visible.",
+      status: "",
+    };
+  }
+
+  if (filterMode !== "all" && input.scannedCount && input.readableViews != null && input.readableViews < input.scannedCount) {
+    return {
+      title: "No matches among videos with readable views.",
+      detail: "Some view counts were unavailable. Choose All to inspect those videos or retry when counts are visible.",
+      status: "",
+    };
+  }
+
+  if (input.minLikes || input.minComments) {
+    return {
+      title: "No " + plural + " matched all your filters.",
+      detail: "Lower or clear the engagement minimums. Videos with missing required counts are excluded.",
+      status: "",
+    };
+  }
 
   if (filterMode === "all") {
     return {
